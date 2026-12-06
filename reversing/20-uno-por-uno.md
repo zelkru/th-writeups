@@ -1,0 +1,45 @@
+# Uno por Uno
+
+**Category:** Reversing  
+**Points:** 100  
+**Difficulty:** easy  
+**Date solved:** 2026-12-06  
+**Connection:** Static files only  
+
+## Challenge statement
+
+An old digital vault, a Linux program called `boveda`, asks for a key and answers Correct or Incorrect. A note from its author says the vault never stores the whole key anywhere; it checks it piece by piece. Find the key that opens the vault, in the format TH{...}, without guessing.
+
+## Status
+
+Solved. Full technical write-up below.
+
+## Analysis
+
+`verificar` never compares the whole key at once. Instead it checks the length (40
+bytes) and then one single character at a time, each check in a different, shuffled
+offset inside the input, failing immediately if that one byte does not match. Reading
+each `cmp` instruction's offset and expected byte value recovers the full key without
+ever needing to guess it, one position at a time.
+
+## Exploitation
+
+```python
+offsets = {
+    0x18: 0x72, 0x16: 0x61, 0x1e: 0x62, 0x24: 0x5f, 0x1b: 0x6c, 0x26: 0x33,
+    0x04: 0x65, 0x19: 0x65, 0x0d: 0x6c, 0x01: 0x48, 0x10: 0x72, 0x12: 0x5f,
+    0x11: 0x61, 0x05: 0x74, 0x17: 0x62, 0x0b: 0x72, 0x08: 0x5f, 0x0c: 0x5f,
+    0x23: 0x61, 0x0a: 0x6f, 0x0f: 0x74, 0x15: 0x5f, 0x1d: 0x5f, 0x22: 0x64,
+    0x21: 0x65, 0x09: 0x70, 0x03: 0x6c, 0x02: 0x7b, 0x13: 0x73, 0x00: 0x54,
+    0x27: 0x7d, 0x1c: 0x61, 0x1f: 0x6f, 0x1a: 0x5f, 0x0e: 0x65, 0x06: 0x72,
+    0x25: 0x37, 0x20: 0x76, 0x14: 0x65, 0x07: 0x61,
+}
+flag = bytes(offsets[i] for i in range(len(offsets))).decode()
+print(flag)
+```
+
+## Flag
+
+```
+TH{letra_por_letra_se_abre_la_boveda_73}
+```
