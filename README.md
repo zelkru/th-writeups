@@ -2,7 +2,7 @@
 
 Personal write-ups for the Tropical Hunters CTF (`ctf.tropicalhunters.com`), organized by category. Each challenge has its own file with the official statement, points, difficulty, and solve date, taken from the platform.
 
-Status: 66 of 66 challenges have a full technical write-up. The rest are recorded with their statement and metadata, and are completed incrementally.
+Status: 67 of 67 challenges have a full technical write-up. The rest are recorded with their statement and metadata, and are completed incrementally.
 
 ## Categories
 
@@ -10,7 +10,7 @@ Status: 66 of 66 challenges have a full technical write-up. The rest are recorde
 |---|---|---|
 | [Web](web/) | 9 | 1150 |
 | [Pwn](pwn/) | 10 | 1350 |
-| [Reversing](reversing/) | 16 | 2450 |
+| [Reversing](reversing/) | 17 | 2550 |
 | [Crypto](crypto/) | 11 | 1050 |
 | [Forensics](forensics/) | 10 | 750 |
 | [Misc](misc/) | 10 | 750 |
@@ -85,4 +85,5 @@ Status: 66 of 66 challenges have a full technical write-up. The rest are recorde
 | 2026-12-07 | Web | [Carne de Socio](web/40-carne-de-socio.md) | 200 | Yes |
 | 2026-12-07 | Web | [EduLab - Certificado a la Medida](web/50-edulab-certificado-a-la-medida.md) | 100 | Yes |
 | 2026-12-08 | Misc | [Regalo Dentro de Regalo](misc/67-regalo-dentro-de-regalo.md) | 100 | Yes |
+| 2026-12-09 | Reversing | [El Muñeco que Llama a Casa](reversing/68-el-muneco-que-llama-a-casa.md) | 100 | Yes |
 
