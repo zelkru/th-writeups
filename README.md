@@ -2,17 +2,17 @@
 
 Personal write-ups for the Tropical Hunters CTF (`ctf.tropicalhunters.com`), organized by category. Each challenge has its own file with the official statement, points, difficulty, and solve date, taken from the platform.
 
-Status: 68 of 68 challenges have a full technical write-up. The rest are recorded with their statement and metadata, and are completed incrementally.
+Status: 73 of 73 challenges have a full technical write-up. The rest are recorded with their statement and metadata, and are completed incrementally.
 
 ## Categories
 
 | Category | Challenges | Points |
 |---|---|---|
-| [Web](web/) | 9 | 1150 |
+| [Web](web/) | 10 | 1250 |
 | [Pwn](pwn/) | 10 | 1350 |
 | [Reversing](reversing/) | 17 | 2550 |
-| [Crypto](crypto/) | 11 | 1050 |
-| [Forensics](forensics/) | 10 | 750 |
+| [Crypto](crypto/) | 12 | 1150 |
+| [Forensics](forensics/) | 13 | 1200 |
 | [Misc](misc/) | 11 | 850 |
 
 ## Full index
@@ -87,4 +87,9 @@ Status: 68 of 68 challenges have a full technical write-up. The rest are recorde
 | 2026-12-08 | Misc | [Regalo Dentro de Regalo](misc/67-regalo-dentro-de-regalo.md) | 100 | Yes |
 | 2026-12-09 | Reversing | [El Muñeco que Llama a Casa](reversing/68-el-muneco-que-llama-a-casa.md) | 100 | Yes |
 | 2026-12-10 | Misc | [Villancico con Tonos](misc/69-villancico-con-tonos.md) | 100 | Yes |
+| 2026-12-15 | Crypto | [Prueba de Vida](crypto/73-prueba-de-vida.md) | 100 | Yes |
+| 2026-12-15 | Forensics | [La Red del Taller](forensics/71-la-red-del-taller.md) | 150 | Yes |
+| 2026-12-15 | Forensics | [La Hora del Alumbrado](forensics/72-la-hora-del-alumbrado.md) | 200 | Yes |
+| 2026-12-15 | Forensics | [El PDF Tiene Historial](forensics/74-el-pdf-tiene-historial.md) | 100 | Yes |
+| 2026-12-15 | Web | [La Invitacion Equivocada](web/70-la-invitacion-equivocada.md) | 100 | Yes |
 
