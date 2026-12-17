@@ -2,7 +2,7 @@
 
 Personal write-ups for the Tropical Hunters CTF (`ctf.tropicalhunters.com`), organized by category. Each challenge has its own file with the official statement, points, difficulty, and solve date, taken from the platform.
 
-Status: 74 of 74 challenges have a full technical write-up. The rest are recorded with their statement and metadata, and are completed incrementally.
+Status: 75 of 75 challenges have a full technical write-up. The rest are recorded with their statement and metadata, and are completed incrementally.
 
 ## Categories
 
@@ -10,7 +10,7 @@ Status: 74 of 74 challenges have a full technical write-up. The rest are recorde
 |---|---|---|
 | [Web](web/) | 10 | 1250 |
 | [Pwn](pwn/) | 10 | 1350 |
-| [Reversing](reversing/) | 17 | 2550 |
+| [Reversing](reversing/) | 18 | 2750 |
 | [Crypto](crypto/) | 13 | 1350 |
 | [Forensics](forensics/) | 13 | 1200 |
 | [Misc](misc/) | 11 | 850 |
@@ -93,4 +93,5 @@ Status: 74 of 74 challenges have a full technical write-up. The rest are recorde
 | 2026-12-15 | Forensics | [El PDF Tiene Historial](forensics/74-el-pdf-tiene-historial.md) | 100 | Yes |
 | 2026-12-15 | Web | [La Invitacion Equivocada](web/70-la-invitacion-equivocada.md) | 100 | Yes |
 | 2026-12-16 | Crypto | [Tres Elfos, Un Mismo Mensaje](crypto/75-tres-elfos-un-mismo-mensaje.md) | 200 | Yes |
+| 2026-12-17 | Reversing | [La Nariz de Rodolfo](reversing/76-la-nariz-de-rodolfo.md) | 200 | Yes |
 
