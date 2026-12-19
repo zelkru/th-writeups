@@ -2,7 +2,7 @@
 
 Personal write-ups for the Tropical Hunters CTF (`ctf.tropicalhunters.com`), organized by category. Each challenge has its own file with the official statement, points, difficulty, and solve date, taken from the platform.
 
-Status: 76 of 76 challenges have a full technical write-up. The rest are recorded with their statement and metadata, and are completed incrementally.
+Status: 77 of 77 challenges have a full technical write-up. The rest are recorded with their statement and metadata, and are completed incrementally.
 
 ## Categories
 
@@ -12,7 +12,7 @@ Status: 76 of 76 challenges have a full technical write-up. The rest are recorde
 | [Pwn](pwn/) | 10 | 1350 |
 | [Reversing](reversing/) | 18 | 2750 |
 | [Crypto](crypto/) | 13 | 1350 |
-| [Forensics](forensics/) | 13 | 1200 |
+| [Forensics](forensics/) | 14 | 1400 |
 | [Misc](misc/) | 12 | 1050 |
 
 ## Full index
@@ -95,4 +95,5 @@ Status: 76 of 76 challenges have a full technical write-up. The rest are recorde
 | 2026-12-16 | Crypto | [Tres Elfos, Un Mismo Mensaje](crypto/75-tres-elfos-un-mismo-mensaje.md) | 200 | Yes |
 | 2026-12-17 | Reversing | [La Nariz de Rodolfo](reversing/76-la-nariz-de-rodolfo.md) | 200 | Yes |
 | 2026-12-18 | Misc | [Una Foto por Radio](misc/77-una-foto-por-radio.md) | 200 | Yes |
+| 2026-12-19 | Forensics | [Llave Ajena](forensics/78-llave-ajena.md) | 200 | Yes |
 
