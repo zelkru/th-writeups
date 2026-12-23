@@ -2,7 +2,7 @@
 
 Personal write-ups for the Tropical Hunters CTF (`ctf.tropicalhunters.com`), organized by category. Each challenge has its own file with the official statement, points, difficulty, and solve date, taken from the platform.
 
-Status: 80 of 80 challenges have a full technical write-up. The rest are recorded with their statement and metadata, and are completed incrementally.
+Status: 81 of 81 challenges have a full technical write-up. The rest are recorded with their statement and metadata, and are completed incrementally.
 
 ## Categories
 
@@ -11,7 +11,7 @@ Status: 80 of 80 challenges have a full technical write-up. The rest are recorde
 | [Web](web/) | 11 | 1350 |
 | [Pwn](pwn/) | 11 | 1550 |
 | [Reversing](reversing/) | 19 | 3100 |
-| [Crypto](crypto/) | 13 | 1350 |
+| [Crypto](crypto/) | 14 | 1700 |
 | [Forensics](forensics/) | 14 | 1400 |
 | [Misc](misc/) | 12 | 1050 |
 
@@ -99,4 +99,5 @@ Status: 80 of 80 challenges have a full technical write-up. The rest are recorde
 | 2026-12-20 | Web | [Jefe por un Dia](web/79-jefe-por-un-dia.md) | 100 | Yes |
 | 2026-12-21 | Pwn | [La Maquina de Carbon](pwn/80-la-maquina-de-carbon.md) | 200 | Yes |
 | 2026-12-22 | Reversing | [El Candado del Trineo](reversing/81-el-candado-del-trineo.md) | 350 | Yes |
+| 2026-12-23 | Crypto | [El Sobre Lacrado](crypto/82-el-sobre-lacrado.md) | 350 | Yes |
 
