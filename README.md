@@ -2,7 +2,7 @@
 
 Personal write-ups for the Tropical Hunters CTF (`ctf.tropicalhunters.com`), organized by category. Each challenge has its own file with the official statement, points, difficulty, and solve date, taken from the platform.
 
-All 82 solved challenges have a full technical write-up.
+All 83 solved challenges have a full technical write-up.
 
 ## Categories
 
@@ -13,7 +13,7 @@ All 82 solved challenges have a full technical write-up.
 | [Reversing](reversing/) | 19 | 3100 |
 | [Crypto](crypto/) | 14 | 1700 |
 | [Forensics](forensics/) | 14 | 1400 |
-| [Misc](misc/) | 12 | 1050 |
+| [Misc](misc/) | 13 | 1250 |
 
 ## Full index
 
@@ -100,5 +100,6 @@ All 82 solved challenges have a full technical write-up.
 | 2026-12-21 | Pwn | [La Maquina de Carbon](pwn/80-la-maquina-de-carbon.md) | 200 | Yes |
 | 2026-12-22 | Reversing | [El Candado del Trineo](reversing/81-el-candado-del-trineo.md) | 350 | Yes |
 | 2026-12-23 | Crypto | [El Sobre Lacrado](crypto/82-el-sobre-lacrado.md) | 350 | Yes |
+| 2026-12-24 | Misc | [El Rompecabezas de Nochebuena](misc/84-el-rompecabezas-de-nochebuena.md) | 200 | Yes |
 | 2026-12-24 | Web | [Operacion Nochebuena](web/83-operacion-nochebuena.md) | 350 | Yes |
 
