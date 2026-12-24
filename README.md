@@ -1,4 +1,4 @@
-# Tropical Hunters CTF, writeups
+# thw
 
 Personal write-ups for the Tropical Hunters CTF (`ctf.tropicalhunters.com`), organized by category. Each challenge has its own file with the official statement, points, difficulty, and solve date, taken from the platform.
 
