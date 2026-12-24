@@ -3641,9 +3641,8 @@ def build():
         "organized by category. Each challenge has its own file with the official "
         "statement, points, difficulty, and solve date, taken from the platform.",
         "",
-        f"Status: {done} of {total} challenges have a full technical write-up. The rest "
-        "are recorded with their statement and metadata, and are completed "
-        "incrementally.",
+        f"All {total} solved challenges have a full technical write-up." if done == total
+        else f"{done} of {total} solved challenges have a full technical write-up.",
         "",
         "## Categories",
         "",

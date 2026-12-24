@@ -2,7 +2,7 @@
 
 Personal write-ups for the Tropical Hunters CTF (`ctf.tropicalhunters.com`), organized by category. Each challenge has its own file with the official statement, points, difficulty, and solve date, taken from the platform.
 
-Status: 81 of 81 challenges have a full technical write-up. The rest are recorded with their statement and metadata, and are completed incrementally.
+All 81 solved challenges have a full technical write-up.
 
 ## Categories
 
